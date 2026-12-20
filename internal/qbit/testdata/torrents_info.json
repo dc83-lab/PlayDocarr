@@ -1,0 +1,6 @@
+[
+  {"hash": "1111111111111111111111111111111111111111", "name": "Example.Film.2019.2160p.UHD.BluRay.mkv", "state": "stalledUP", "content_path": "/downloads/films/Example.Film.2019.2160p.UHD.BluRay.mkv", "save_path": "/downloads/films/", "size": 5000000000, "progress": 1, "category": "radarr", "ratio": 1.42, "num_seeds": 0, "num_leechs": 0},
+  {"hash": "2222222222222222222222222222222222222222", "name": "Example.Show.S01.2160p.WEB-DL", "state": "uploading", "content_path": "/downloads/tv/Example.Show.S01.2160p.WEB-DL", "save_path": "/downloads/tv/", "size": 9000000000, "progress": 1, "category": "sonarr", "ratio": 0.3, "num_seeds": 2, "num_leechs": 1},
+  {"hash": "3333333333333333333333333333333333333333", "name": "Another.Film.2021.1080p.mkv", "state": "stoppedUP", "content_path": "/downloads/films/Another.Film.2021.1080p.mkv", "save_path": "/downloads/films/", "size": 2000000000, "progress": 1, "category": "radarr", "ratio": 2.0, "num_seeds": 0, "num_leechs": 0},
+  {"hash": "4444444444444444444444444444444444444444", "name": "Small.Clip.mkv", "state": "downloading", "content_path": "/downloads/incomplete/Small.Clip.mkv", "save_path": "/downloads/incomplete/", "size": 1000, "progress": 0.5, "category": "", "ratio": 0, "num_seeds": 3, "num_leechs": 0}
+]

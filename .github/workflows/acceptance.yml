@@ -1,0 +1,203 @@
+name: acceptance
+# The no-overwrite acceptance suite (internal/swap, build tag `acceptance`) on
+# real filesystems: A/A'/B interleaves, replace, keep-both, both undos and
+# SIGKILL crash recovery on loop-mounted ext4, xfs and btrfs, plus a mergerfs
+# pool as the negative control, plus replace on a mergerfs pool through the disk
+# that holds the film (mergerfs-member: that route's release-blocking leg).
+# Replace stays disabled in every release until this is green; turning it on is
+# the owner's decision, not this workflow's.
+# The repository is on GitHub Free, so it runs only when the file-safety code
+# changes, or by hand. Local equivalent: scripts/acceptance-local.sh.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - internal/swap/**
+      - internal/fsops/**
+      - internal/store/**
+      - internal/fix/member.go
+      - internal/fix/claim.go
+      - internal/fixqueue/journal.go
+      - internal/fixqueue/worker.go
+      - internal/fixqueue/memberdispatch.go
+      - internal/fixqueue/acceptance_member_linux_test.go
+      - .github/workflows/acceptance.yml
+  pull_request:
+    paths:
+      - internal/swap/**
+      - internal/fsops/**
+      - internal/store/**
+      - internal/fix/member.go
+      - internal/fix/claim.go
+      - internal/fixqueue/journal.go
+      - internal/fixqueue/worker.go
+      - internal/fixqueue/memberdispatch.go
+      - internal/fixqueue/acceptance_member_linux_test.go
+      - .github/workflows/acceptance.yml
+permissions:
+  contents: read
+concurrency:
+  group: acceptance-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fs:
+    name: ${{ matrix.fs }}${{ matrix.mergerfs && format(' {0}', matrix.mergerfs) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - fs: ext4
+            expect: work
+          - fs: xfs
+            expect: work
+          - fs: btrfs
+            expect: work
+          # Negative control: replace must be refused there. If this mergerfs
+          # does perform the exchange, the suite runs the positive cases
+          # instead and the probe's answer goes into the job summary.
+          - fs: mergerfs
+            expect: refuse
+          # Replace through the member disks, on the runner's own mergerfs.
+          - fs: mergerfs-member
+            expect: member
+          # The same with page cache and a create policy that may put an
+          # importer's new file on the other disk, as many home pools run.
+          - fs: mergerfs-member-mfs
+            expect: member
+          # NOT RUNNING YET: needs the release .debs fetched with pinned SHA-256.
+          # The decision (2026-12-18, condition 9) asks for these three versions.
+          # To turn one on, fill in deb_sha256 from a package checked by hand and
+          # uncomment it; the step below refuses a package without a matching
+          # sum. The package names follow the upstream pattern and are unchecked.
+          # - fs: mergerfs-member
+          #   expect: member
+          #   mergerfs: 2.40.2
+          #   deb: mergerfs_2.40.2.ubuntu-noble_amd64.deb
+          #   deb_sha256: ''
+          # - fs: mergerfs-member
+          #   expect: member
+          #   mergerfs: 2.41.1
+          #   deb: mergerfs_2.41.1.ubuntu-noble_amd64.deb
+          #   deb_sha256: ''
+          # - fs: mergerfs-member
+          #   expect: member
+          #   mergerfs: 2.42.0
+          #   deb: mergerfs_2.42.0.ubuntu-noble_amd64.deb
+          #   deb_sha256: ''
+    env:
+      FS: ${{ matrix.fs }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build the acceptance test binaries
+        run: |
+          go test -c -tags acceptance -o "$RUNNER_TEMP/swap.test" ./internal/swap
+          go test -c -tags acceptance -o "$RUNNER_TEMP/fixqueue.test" ./internal/fixqueue
+      - name: Install the pinned mergerfs
+        if: matrix.mergerfs
+        env:
+          VERSION: ${{ matrix.mergerfs }}
+          DEB: ${{ matrix.deb }}
+          SUM: ${{ matrix.deb_sha256 }}
+        run: |
+          set -euo pipefail
+          test -n "$SUM" || { echo "no pinned SHA-256 for $DEB"; exit 1; }
+          curl -fsSL -o "$RUNNER_TEMP/mergerfs.deb" "https://github.com/trapexit/mergerfs/releases/download/$VERSION/$DEB"
+          echo "$SUM  $RUNNER_TEMP/mergerfs.deb" | sha256sum -c -
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq "$RUNNER_TEMP/mergerfs.deb"
+      - name: Mount the filesystem under test
+        run: |
+          set -euo pipefail
+          need() { command -v "$1" >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq "$2"; }; }
+          case $FS in
+            xfs) need mkfs.xfs xfsprogs ;;
+            btrfs) need mkfs.btrfs btrfs-progs ;;
+            mergerfs) need mergerfs mergerfs ;;
+            mergerfs-member*) need mergerfs mergerfs; need mkfs.xfs xfsprogs ;;
+          esac
+          kernel_fs=${FS/mergerfs-member*/xfs}
+          case $kernel_fs in
+            xfs|btrfs) grep -qw "$kernel_fs" /proc/filesystems || sudo modprobe "$kernel_fs" || { sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"; sudo modprobe "$kernel_fs"; } ;;
+          esac
+          # img NAME FS: a sparse image, loop-mounted at /mnt/NAME, owned by the runner user.
+          img() {
+            truncate -s 512M "$RUNNER_TEMP/$1.img"
+            case $2 in
+              ext4) mkfs.ext4 -q -F "$RUNNER_TEMP/$1.img" ;;
+              xfs) mkfs.xfs -q -f "$RUNNER_TEMP/$1.img" ;;
+              btrfs) mkfs.btrfs -q -f "$RUNNER_TEMP/$1.img" >/dev/null ;;
+            esac
+            sudo mkdir -p "/mnt/$1"
+            sudo mount -o loop "$RUNNER_TEMP/$1.img" "/mnt/$1"
+            sudo chown "$(id -u):$(id -g)" "/mnt/$1"
+          }
+          case $FS in
+            mergerfs)
+              img b1 ext4
+              img b2 ext4
+              sudo mkdir -p /mnt/pool
+              sudo mergerfs -o allow_other,category.create=mfs,minfreespace=1M /mnt/b1:/mnt/b2 /mnt/pool
+              dir=/mnt/pool/accept ;;
+            mergerfs-member*)
+              img m1 xfs
+              img m2 xfs
+              mkdir /mnt/m1/films /mnt/m2/films
+              # The second pool has a branch that is a folder of the root
+              # filesystem, not a disk: what a forgotten mount looks like.
+              sudo mkdir -p /mnt/mpool /mnt/wrong /srv/not-a-disk
+              sudo chown "$(id -u):$(id -g)" /srv/not-a-disk
+              opts=allow_other,cache.files=off,category.create=epmfs,minfreespace=1M
+              [ "$FS" = mergerfs-member ] || opts=allow_other,default_permissions,cache.files=partial,cache.attr=1,cache.entry=1,inodecalc=hybrid-hash,category.create=mfs,minfreespace=1M
+              sudo mergerfs -o "$opts" /mnt/m1:/mnt/m2 /mnt/mpool
+              sudo mergerfs -o "$opts" /mnt/m1:/srv/not-a-disk /mnt/wrong
+              dir=/mnt/mpool/films
+              {
+                echo "PLAYDOCARR_ACCEPT_POOL=$dir"
+                echo "PLAYDOCARR_ACCEPT_MEMBERS=/mnt/m1/films:/mnt/m2/films"
+                echo "PLAYDOCARR_ACCEPT_WRONG_POOL=/mnt/wrong"
+              } >> "$GITHUB_ENV" ;;
+            *)
+              img "$FS" "$FS"
+              dir=/mnt/$FS/accept ;;
+          esac
+          mkdir -p "$dir"
+          echo "PLAYDOCARR_ACCEPT_DIR=$dir" >> "$GITHUB_ENV"
+          findmnt -T "$dir"
+      - name: Run the suite as the runner user
+        env:
+          PLAYDOCARR_ACCEPT_EXPECT: ${{ matrix.expect }}
+          PLAYDOCARR_ACCEPT_PROBE_OUT: ${{ runner.temp }}/probe.json
+        working-directory: internal/swap
+        run: |
+          set -o pipefail
+          "$RUNNER_TEMP/swap.test" -test.run '^TestAcceptance$' -test.v -test.count=1 2>&1 | tee "$RUNNER_TEMP/test.log"
+      - name: Run the fix queue on the same pool
+        if: matrix.expect == 'member'
+        env:
+          PLAYDOCARR_ACCEPT_EXPECT: member
+        working-directory: internal/fixqueue
+        run: |
+          set -o pipefail
+          "$RUNNER_TEMP/fixqueue.test" -test.run '^TestAcceptanceMember$' -test.v -test.count=1 2>&1 | tee -a "$RUNNER_TEMP/test.log"
+      - name: Job summary
+        if: always()
+        run: |
+          log=$RUNNER_TEMP/test.log
+          {
+            echo "### $FS (expect: ${{ matrix.expect }})"
+            echo "- kernel $(uname -r); mount: $(findmnt -no FSTYPE,OPTIONS -T "${PLAYDOCARR_ACCEPT_DIR:-/}" | head -1)"
+            case $FS in mergerfs*) echo "- mergerfs $(dpkg-query -W -f='${Version}' mergerfs 2>/dev/null)" ;; esac
+            echo "- results: pass=$(grep -c -- '--- PASS' "$log" 2>/dev/null) skip=$(grep -c -- '--- SKIP' "$log" 2>/dev/null) fail=$(grep -c -- '--- FAIL' "$log" 2>/dev/null)"
+            grep -E 'NEGATIVE CONTROL INVERTED|LINK LOSES IDENTITY|HELD READER NOT STALE|reads of the pool under load' "$log" 2>/dev/null | sed 's/^ */- /' | head -3
+            echo
+            echo "Probe:"
+            echo '```json'
+            cat "$RUNNER_TEMP/probe.json" 2>/dev/null || echo "no probe result"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

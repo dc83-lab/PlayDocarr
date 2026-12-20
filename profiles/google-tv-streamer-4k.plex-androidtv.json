@@ -1,0 +1,21 @@
+{
+  "id": "google-tv-streamer-4k.plex-androidtv",
+  "name": "Google TV Streamer (4K) · Plex for Android (TV)",
+  "device": "Google TV Streamer (4K)",
+  "client": "Plex for Android (TV)",
+  "client_version": "2026.24.0",
+  "server": "plex",
+  "match_clients": ["Plex for Android (TV)"],
+  "tier": 4,
+  "verified": false,
+  "checked_on": "2026-12-09",
+  "source": "rig playback on one Google TV Streamer 4K, 2026-12-09, five files; app version 2026.24.0 with Plex Media Server 1.43.6 (the server's session view after 40 s); not yet confirmed by a second report",
+  "containers": ["mkv", "ts"],
+  "video_codecs": ["h264", "hevc"],
+  "dolby_vision_profiles": [],
+  "dolby_vision_base_layer_fallback": false,
+  "dolby_vision_range_types": {"DOVIWithEL": "transcode_sdr"},
+  "audio_codecs": ["aac", "ac3"],
+  "not_known": {"containers": ["mp4", "webm", "avi"], "video_codecs": ["vp9", "av1", "mpeg4", "mpeg2video", "vc1"], "audio_codecs": ["dts", "eac3", "truehd", "mp3", "opus", "flac"]},
+  "notes": "Measured on five files. HEVC 2160p HDR10+ with AAC in MKV, H.264 1080p with DTS 5.1 in MKV, and HEVC 2160p HDR10 with AC-3 in M2TS played directly. An H.264 1080p file with a DTS-HD MA 7.1 track had both video and audio transcoded, for a reason not known; a profile cannot tell DTS from DTS-HD MA, so DTS stays not known here. A Dolby Vision profile 7 file (HDR10 base layer, full enhancement layer) with AC-3 was converted to H.264: Dolby Vision and HDR were lost, and the audio went to AAC with it. Profile 8 has not been checked."
+}

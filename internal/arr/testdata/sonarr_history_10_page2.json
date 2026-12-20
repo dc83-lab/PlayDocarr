@@ -1,0 +1,8 @@
+{"page": 2, "pageSize": 2, "sortKey": "date", "sortDirection": "descending", "totalRecords": 4, "records": [
+  {"id": 54, "seriesId": 11, "episodeId": 2001, "eventType": "downloadFolderImported",
+   "downloadId": "7777777777777777777777777777777777777777", "date": "2026-04-08T08:00:00Z",
+   "data": {"importedPath": "/tv/Sample Series/Season 01/Sample Series - S01E02.mkv"}},
+  {"id": 53, "seriesId": 10, "episodeId": 1002, "eventType": "downloadFolderImported",
+   "downloadId": "6666666666666666666666666666666666666666", "date": "2026-04-07T08:00:00Z",
+   "data": {"importedPath": "/tv/Sample Series/Season 01/Sample Series - S01E02.mkv"}}
+]}

@@ -1,0 +1,6 @@
+[
+  {"id": 201, "seriesId": 10, "seasonNumber": 1, "relativePath": "Season 01/Sample Series - S01E01.mkv",
+   "path": "/tv/Sample Series/Season 01/Sample Series - S01E01.mkv", "size": 2000000000},
+  {"id": 202, "seriesId": 10, "seasonNumber": 1, "relativePath": "Season 01/Sample Series - S01E02.mkv",
+   "path": "/tv/Sample Series/Season 01/Sample Series - S01E02.mkv", "size": 2100000000}
+]

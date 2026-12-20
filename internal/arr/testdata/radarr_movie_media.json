@@ -1,0 +1,14 @@
+{
+  "id": 7, "title": "Example Film", "year": 2020, "path": "/movies/Example Film (2020)", "monitored": true, "hasFile": true,
+  "movieFile": {
+    "id": 70, "movieId": 7, "relativePath": "Example Film (2020).mkv",
+    "path": "/movies/Example Film (2020)/Example Film (2020).mkv", "size": 48000000000,
+    "dateAdded": "2026-05-02T10:00:00Z", "quality": {"quality": {"id": 31, "name": "Remux-2160p"}},
+    "mediaInfo": {
+      "audioBitrate": 0, "audioChannels": 7.1, "audioCodec": "TrueHD Atmos", "audioLanguages": "eng/ukr", "audioStreamCount": 2,
+      "videoBitDepth": 10, "videoBitrate": 0, "videoCodec": "x265", "videoFps": 23.976, "videoDynamicRange": "HDR",
+      "videoDynamicRangeType": "HDR10", "resolution": "3840x2160", "runTime": "1:40:00", "scanType": "Progressive",
+      "subtitles": "eng/ukr"
+    }
+  }
+}

@@ -1,0 +1,80 @@
+# Builds the container image and pushes it to the project's registry — only on a version tag
+# (or by hand), so an ordinary push publishes nothing. The package stays private until the
+# project is opened. Nothing is pushed until the image for each platform has passed
+# scripts/smoke-image.sh: `playdocarr version`, `playdocarr serve` healthy on an empty data directory, and
+# every media tool answering its version flag inside the image; the amd64 image also passes the real-file
+# tests (scripts/test-in-image.sh).
+name: publish
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  packages: write
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # The same check as the test workflow and a contributor's machine.
+      - run: scripts/check.sh
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=sha
+      # The final stage runs apt/dpkg for the target platform, so arm64 needs an emulator on the amd64 runner.
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      # One local image per platform, loaded into the runner's Docker for the smoke test. The
+      # builder keeps the layers, so the multi-platform push below reuses them instead of rebuilding.
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          build-args: VERSION=${{ steps.meta.outputs.version }}
+          tags: dpd-smoke:amd64
+      - name: Smoke-test the amd64 image
+        env:
+          WANT_VERSION: ${{ steps.meta.outputs.version }}
+        run: scripts/smoke-image.sh dpd-smoke:amd64 linux/amd64 "$WANT_VERSION"
+      # The real-file tests against the tools the image ships (its own FFmpeg build included), natively on amd64.
+      - name: Real-file tests in the amd64 image
+        run: scripts/test-in-image.sh dpd-smoke:amd64 linux/amd64
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/arm64
+          load: true
+          push: false
+          build-args: VERSION=${{ steps.meta.outputs.version }}
+          tags: dpd-smoke:arm64
+      - name: Smoke-test the arm64 image (emulated)
+        env:
+          WANT_VERSION: ${{ steps.meta.outputs.version }}
+        run: scripts/smoke-image.sh dpd-smoke:arm64 linux/arm64 "$WANT_VERSION"
+      # Only now, with both platforms healthy, does anything reach the registry.
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: VERSION=${{ steps.meta.outputs.version }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+      - run: echo "digest=${{ steps.build.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"

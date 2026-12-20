@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="t">
+  <title id="t">PlayDocarr</title>
+  <!-- A play triangle with a medical cross inside and an arrow out to the player: the small form of docs/assets/logo-*.svg. CC0-1.0. -->
+  <defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="44" y1="0" x2="230" y2="0"><stop offset="0" stop-color="#7C7FFA"/><stop offset=".55" stop-color="#38A0F0"/><stop offset="1" stop-color="#1FD196"/></linearGradient></defs>
+  <rect width="256" height="256" rx="56" fill="#111A2E"/>
+  <g fill="none" stroke="url(#g)" stroke-width="22" transform="translate(9 15.4) scale(.88)">
+    <path d="M166 90L83 43A18 18 0 0 0 56 59V197A18 18 0 0 0 83 213L166 166"/>
+    <path d="M150 128H218M186 88L226 128L186 168"/>
+    <path d="M104 94V162M70 128H138" stroke-width="26"/>
+  </g>
+</svg>

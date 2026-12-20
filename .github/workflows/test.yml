@@ -1,0 +1,21 @@
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    # Real Linux on purpose: the no-overwrite acceptance tests need renameat2.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # The same one command a contributor runs locally, so CI cannot drift from it: secret gate,
+      # gofmt, the third-party-notices check, vet (host, linux, acceptance tag) and every test.
+      # The runner image ships python3, which the two Python checks need (standard library only).
+      - run: scripts/check.sh

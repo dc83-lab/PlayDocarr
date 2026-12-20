@@ -1,0 +1,1178 @@
+{
+ "id": "ID",
+ "created_at": "TIME",
+ "profile": {
+  "id": "google-tv-streamer-4k.jellyfin-androidtv",
+  "name": "Google TV Streamer (4K) · Jellyfin for Android TV (built-in player)",
+  "device": "Google TV Streamer (4K)",
+  "client": "Jellyfin for Android TV",
+  "match_clients": [
+   "Jellyfin for Android TV",
+   "Jellyfin Android TV"
+  ],
+  "server": "jellyfin",
+  "tier": 4,
+  "verified": false,
+  "source": "one user's playback history, 2026-11; app 0.20.1 on a Google TV Streamer 4K with Jellyfin 12.4, measured DATE (the app's own profile report, live requests and rig playback); subtitle_burn_in from the app's own device report (0.20.1), which declares ASS and SSA only as burned into the video (Method Encode); not yet confirmed by a second report",
+  "containers": [
+   "mkv",
+   "mp4",
+   "ts",
+   "webm"
+  ],
+  "video_codecs": [
+   "h264",
+   "hevc",
+   "vp9",
+   "av1"
+  ],
+  "dolby_vision_profiles": [
+   8
+  ],
+  "dolby_vision_base_layer_fallback": true,
+  "dolby_vision_range_types": {
+   "DOVIWithEL": "transcode_hdr",
+   "DOVIWithELHDR10Plus": "transcode_hdr"
+  },
+  "refused_range_types": [
+   "HDR10Plus"
+  ],
+  "audio_codecs": [
+   "aac",
+   "ac3",
+   "eac3",
+   "mp3",
+   "opus",
+   "flac",
+   "truehd"
+  ],
+  "subtitle_burn_in": [
+   "ass",
+   "ssa"
+  ],
+  "not_known": {
+   "containers": [
+    "avi"
+   ],
+   "video_codecs": [
+    "mpeg4",
+    "mpeg2video",
+    "vc1"
+   ],
+   "audio_codecs": [
+    "dts"
+   ]
+  },
+  "notes": "Dolby Vision profile 7 (DOVIWithEL, DOVIWithELHDR10Plus) is refused by the app and transcoded, mostly to HEVC HDR; one profile 7 file fell to an H.264 SDR transcode and stalled, on this box and on an Amlogic box. Profile 8 with HDR10+ metadata and TrueHD plays directly. The app also refuses plain HDR10+ (HDR10Plus) on this box. Profile 5 was seen failing in 2026-11 history. AVI, older video codecs and DTS have not been checked."
+ },
+ "summary": {
+  "files": 19,
+  "by_verdict": {
+   "direct_play_expected": 8,
+   "unknown": 2,
+   "will_not_direct_play": 9
+  },
+  "by_finding": {
+   "container": 1,
+   "dv_profile_5": 1,
+   "dv_profile_7": 6,
+   "not_known_audio_codec": 2,
+   "not_known_container": 1,
+   "not_known_video_codec": 1,
+   "observed_not_direct": 2,
+   "subtitle_burn_in": 1
+  },
+  "by_remedy": {
+   "advice": 1,
+   "lossless": 4,
+   "lossy_needs_approval": 1,
+   "needs_analysis": 1,
+   "none": 6,
+   "report_only": 2
+  },
+  "bytes_by_verdict": {
+   "direct_play_expected": 146794032640,
+   "unknown": 16200000000,
+   "will_not_direct_play": 341500000000
+  }
+ },
+ "results": [
+  {
+   "file": {
+    "item_id": "e627d1ba4e0267a672b2c436b2716e02",
+    "source_id": "e627d1ba4e0267a672b2c436b2716e02",
+    "title": "Glass Harbour (2022)",
+    "kind": "movie",
+    "path": "/media/movies/Glass Harbour (2022)/Glass Harbour (2022).mkv",
+    "container": "mkv",
+    "size": 58300000000,
+    "video": {
+     "codec": "hevc",
+     "range": "DOVIWithEL",
+     "width": 3840,
+     "height": 2160,
+     "bit_depth": 10,
+     "dv_profile": 7,
+     "dv_enhancement_layer": true,
+     "dv_compat_id": 6
+    },
+    "audio": [
+     {
+      "index": 1,
+      "codec": "truehd",
+      "profile": "Dolby TrueHD + Dolby Atmos",
+      "channels": 8,
+      "language": "eng",
+      "default": true
+     },
+     {
+      "index": 2,
+      "codec": "ac3",
+      "channels": 6,
+      "language": "eng"
+     }
+    ],
+    "subtitles": [
+     {
+      "index": 3,
+      "codec": "pgssub",
+      "language": "eng"
+     }
+    ]
+   },
+   "verdict": "will_not_direct_play",
+   "findings": [
+    {
+     "code": "dv_profile_7",
+     "reason": "Dolby Vision profile 7 (dual layer) is not played by this device; the transcode keeps HDR",
+     "remedy": "needs_analysis",
+     "action": "dv_p7_to_p81",
+     "explain": "Converting to profile 8.1 keeps the picture and the dynamic metadata. If the second layer is a minimal one (MEL) nothing visible is lost; if it is a full one (FEL) its extra picture data is dropped, so that case waits for approval. Which one this file has is known only after analysing the file itself."
+    }
+   ],
+   "provenance": {
+    "tier": 4,
+    "profile_id": "google-tv-streamer-4k.jellyfin-androidtv",
+    "source": "one user's playback history, 2026-11; app 0.20.1 on a Google TV Streamer 4K with Jellyfin 12.4, measured DATE (the app's own profile report, live requests and rig playback); subtitle_burn_in from the app's own device report (0.20.1), which declares ASS and SSA only as burned into the video (Method Encode); not yet confirmed by a second report",
+    "verified": false
+   },
+   "choice": {
+    "recommended": {
+     "class": "needs_analysis",
+     "action": "dv_p7_to_p81",
+     "finding": "dv_profile_7",
+     "words": "Converting to profile 8.1 keeps the picture and the dynamic metadata. If the second layer is a minimal one (MEL) nothing visible is lost; if it is a full one (FEL) its extra picture data is dropped, so that case waits for approval. Which one this file has is known only after analysing the file itself."
+    },
+    "alternative": {
+     "class": "keep",
+     "words": "leave it as it is: the media server converts it while you watch, and nothing changes on disk"
+    }
+   }
+  },
+  {
+   "file": {
+    "item_id": "2f028165c7abd2b315dbbd9364146aef",
+    "source_id": "2f028165c7abd2b315dbbd9364146aef",
+    "title": "Lantern Street (2009)",
+    "kind": "movie",
+    "path": "/media/movies/Lantern Street (2009)/Lantern Street (2009).mov",
+    "container": "mov",
+    "size": 6800000000,
+    "video": {
+     "codec": "h264",
+     "range": "SDR",
+     "width": 1920,
+     "height": 1080,
+     "bit_depth": 8
+    },
+    "audio": [
+     {
+      "index": 1,
+      "codec": "aac",
+      "profile": "LC",
+      "channels": 2,
+      "language": "eng",
+      "default": true
+     }
+    ]
+   },
+   "verdict": "will_not_direct_play",
+   "findings": [
+    {
+     "code": "container",
+     "reason": "container mov is not played by this device",
+     "remedy": "report_only",
+     "explain": "Moving every stream unchanged into a Matroska (.mkv) file may let this device play it directly, but the remux to MKV is switched off on this server (PLAYDOCARR_REMUX_FIX=off); this version reports it and changes nothing."
+    }
+   ],
+   "provenance": {
+    "tier": 4,
+    "profile_id": "google-tv-streamer-4k.jellyfin-androidtv",
+    "source": "one user's playback history, 2026-11; app 0.20.1 on a Google TV Streamer 4K with Jellyfin 12.4, measured DATE (the app's own profile report, live requests and rig playback); subtitle_burn_in from the app's own device report (0.20.1), which declares ASS and SSA only as burned into the video (Method Encode); not yet confirmed by a second report",
+    "verified": false
+   },
+   "choice": {
+    "recommended": {
+     "class": "keep",
+     "words": "leave it as it is: the media server converts it while you watch, and nothing changes on disk"
+    }
+   }
+  },
+  {
+   "file": {
+    "item_id": "c4e6cd8e8a5e6d5d0dbc65b707acf136",
+    "source_id": "c4e6cd8e8a5e6d5d0dbc65b707acf136",
+    "title": "Northern Static (2019)",
+    "kind": "movie",
+    "path": "/media/movies/Northern Static (2019)/Northern Static (2019).mkv",
+    "container": "mkv",
+    "size": 64700000000,
+    "video": {
+     "codec": "hevc",
+     "range": "DOVIWithEL",
+     "width": 3840,
+     "height": 2160,
+     "bit_depth": 10,
+     "dv_profile": 7,
+     "dv_enhancement_layer": true,
+     "dv_compat_id": 6
+    },
+    "audio": [
+     {
+      "index": 1,
+      "codec": "truehd",
+      "profile": "Dolby TrueHD + Dolby Atmos",
+      "channels": 8,
+      "language": "eng",
+      "default": true
+     },
+     {
+      "index": 2,
+      "codec": "ac3",
+      "channels": 6,
+      "language": "eng"
+     }
+    ]
+   },
+   "verdict": "will_not_direct_play",
+   "findings": [
+    {
+     "code": "dv_profile_7",
+     "reason": "Dolby Vision profile 7 (dual layer) is not played by this device; the transcode keeps HDR",
+     "remedy": "lossy_needs_approval",
+     "action": "dv_p7_to_p81",
+     "explain": "File analysis: the enhancement layer is full (FEL): it carries picture data that profile 8.1 cannot keep. Converting to profile 8.1 would drop that data, so it is done only with your approval."
+    }
+   ],
+   "provenance": {
+    "tier": 4,
+    "profile_id": "google-tv-streamer-4k.jellyfin-androidtv",
+    "source": "one user's playback history, 2026-11; app 0.20.1 on a Google TV Streamer 4K with Jellyfin 12.4, measured DATE (the app's own profile report, live requests and rig playback); subtitle_burn_in from the app's own device report (0.20.1), which declares ASS and SSA only as burned into the video (Method Encode); not yet confirmed by a second report",
+    "verified": false
+   },
+   "choice": {
+    "recommended": {
+     "class": "lossy",
+     "action": "dv_p7_to_p81",
+     "finding": "dv_profile_7",
+     "words": "File analysis: the enhancement layer is full (FEL): it carries picture data that profile 8.1 cannot keep. Converting to profile 8.1 would drop that data, so it is done only with your approval.",
+     "loss": "File analysis: the enhancement layer is full (FEL): it carries picture data that profile 8.1 cannot keep. Converting to profile 8.1 would drop that data, so it is done only with your approval."
+    },
+    "alternative": {
+     "class": "keep",
+     "words": "leave it as it is: the media server converts it while you watch, and nothing changes on disk"
+    }
+   }
+  },
+  {
+   "file": {
+    "item_id": "5ae39505160c976ae95d20f02b6b5de4",
+    "source_id": "5ae39505160c976ae95d20f02b6b5de4",
+    "title": "Paper Moons (2018)",
+    "kind": "movie",
+    "path": "/media/movies/Paper Moons (2018)/Paper Moons (2018).mkv",
+    "container": "mkv",
+    "size": 47500000000,
+    "video": {
+     "codec": "hevc",
+     "range": "DOVIWithEL",
+     "width": 3840,
+     "height": 2160,
+     "bit_depth": 10,
+     "dv_profile": 7,
+     "dv_enhancement_layer": true,
+     "dv_compat_id": 6
+    },
+    "audio": [
+     {
+      "index": 1,
+      "codec": "truehd",
+      "profile": "Dolby TrueHD + Dolby Atmos",
+      "channels": 8,
+      "language": "eng",
+      "default": true
+     },
+     {
+      "index": 2,
+      "codec": "ac3",
+      "channels": 6,
+      "language": "eng"
+     }
+    ]
+   },
+   "verdict": "will_not_direct_play",
+   "findings": [
+    {
+     "code": "dv_profile_7",
+     "reason": "Dolby Vision profile 7 (dual layer) is not played by this device; the transcode keeps HDR",
+     "remedy": "lossless",
+     "action": "dv_p7_to_p81",
+     "explain": "File analysis: the enhancement layer is minimal (MEL): it carries no picture data. Converting to profile 8.1 keeps the picture and the dynamic metadata; nothing visible is lost."
+    }
+   ],
+   "provenance": {
+    "tier": 4,
+    "profile_id": "google-tv-streamer-4k.jellyfin-androidtv",
+    "source": "one user's playback history, 2026-11; app 0.20.1 on a Google TV Streamer 4K with Jellyfin 12.4, measured DATE (the app's own profile report, live requests and rig playback); subtitle_burn_in from the app's own device report (0.20.1), which declares ASS and SSA only as burned into the video (Method Encode); not yet confirmed by a second report",
+    "verified": false
+   },
+   "choice": {
+    "recommended": {
+     "class": "lossless",
+     "action": "dv_p7_to_p81",
+     "finding": "dv_profile_7",
+     "words": "File analysis: the enhancement layer is minimal (MEL): it carries no picture data. Converting to profile 8.1 keeps the picture and the dynamic metadata; nothing visible is lost."
+    },
+    "alternative": {
+     "class": "keep",
+     "words": "leave it as it is: the media server converts it while you watch, and nothing changes on disk"
+    }
+   }
+  },
+  {
+   "file": {
+    "item_id": "f3c8b5cf3b74481cbf94308f49dfd8c1",
+    "source_id": "f3c8b5cf3b74481cbf94308f49dfd8c1",
+    "title": "Saltwater Rooms (2017)",
+    "kind": "movie",
+    "path": "/media/movies/Saltwater Rooms (2017)/Saltwater Rooms (2017).mkv",
+    "container": "mkv",
+    "size": 39000000000,
+    "video": {
+     "codec": "hevc",
+     "range": "DOVIWithEL",
+     "width": 3840,
+     "height": 2160,
+     "bit_depth": 10,
+     "dv_profile": 7,
+     "dv_enhancement_layer": true,
+     "dv_compat_id": 6
+    },
+    "audio": [
+     {
+      "index": 1,
+      "codec": "dts",
+      "profile": "DTS-HD MA",
+      "channels": 8,
+      "language": "eng",
+      "default": true
+     },
+     {
+      "index": 2,
+      "codec": "ac3",
+      "channels": 6,
+      "language": "eng"
+     }
+    ]
+   },
+   "verdict": "will_not_direct_play",
+   "findings": [
+    {
+     "code": "dv_profile_7",
+     "reason": "Dolby Vision profile 7 (dual layer) is not played by this device; the transcode keeps HDR",
+     "remedy": "lossless",
+     "action": "dv_p7_to_p81",
+     "explain": "File analysis: the enhancement layer is minimal (MEL): it carries no picture data. Converting to profile 8.1 keeps the picture and the dynamic metadata; nothing visible is lost."
+    },
+    {
+     "code": "not_known_audio_codec",
+     "reason": "Not known yet whether this device plays DTS sound. Play this film there once; the service sees how it was delivered.",
+     "remedy": "none",
+     "explain": "The device profile does not say yet; nothing is wrong with the file."
+    }
+   ],
+   "provenance": {
+    "tier": 4,
+    "profile_id": "google-tv-streamer-4k.jellyfin-androidtv",
+    "source": "one user's playback history, 2026-11; app 0.20.1 on a Google TV Streamer 4K with Jellyfin 12.4, measured DATE (the app's own profile report, live requests and rig playback); subtitle_burn_in from the app's own device report (0.20.1), which declares ASS and SSA only as burned into the video (Method Encode); not yet confirmed by a second report",
+    "verified": false
+   },
+   "choice": {
+    "recommended": {
+     "class": "lossless",
+     "action": "dv_p7_to_p81",
+     "finding": "dv_profile_7",
+     "words": "File analysis: the enhancement layer is minimal (MEL): it carries no picture data. Converting to profile 8.1 keeps the picture and the dynamic metadata; nothing visible is lost."
+    },
+    "alternative": {
+     "class": "keep",
+     "words": "leave it as it is: the media server converts it while you watch, and nothing changes on disk"
+    }
+   }
+  },
+  {
+   "file": {
+    "item_id": "52832387e1419307d96c4a9bb5d70cbd",
+    "source_id": "52832387e1419307d96c4a9bb5d70cbd",
+    "title": "The Clockmaker's Daughter (2019)",
+    "kind": "movie",
+    "path": "/media/movies/The Clockmaker's Daughter (2019)/The Clockmaker's Daughter (2019).mp4",
+    "container": "mp4",
+    "size": 18600000000,
+    "video": {
+     "codec": "hevc",
+     "range": "DOVI",
+     "width": 3840,
+     "height": 2160,
+     "bit_depth": 10,
+     "dv_profile": 5
+    },
+    "audio": [
+     {
+      "index": 1,
+      "codec": "eac3",
+      "profile": "Dolby Digital Plus",
+      "channels": 6,
+      "language": "eng",
+      "default": true
+     }
+    ]
+   },
+   "verdict": "will_not_direct_play",
+   "findings": [
+    {
+     "code": "dv_profile_5",
+     "reason": "Dolby Vision profile 5 has no HDR10 fallback layer and is not played by this device",
+     "remedy": "report_only",
+     "explain": "There is no lossless conversion for profile 5; this version reports it and changes nothing."
+    }
+   ],
+   "provenance": {
+    "tier": 4,
+    "profile_id": "google-tv-streamer-4k.jellyfin-androidtv",
+    "source": "one user's playback history, 2026-11; app 0.20.1 on a Google TV Streamer 4K with Jellyfin 12.4, measured DATE (the app's own profile report, live requests and rig playback); subtitle_burn_in from the app's own device report (0.20.1), which declares ASS and SSA only as burned into the video (Method Encode); not yet confirmed by a second report",
+    "verified": false
+   },
+   "choice": {
+    "recommended": {
+     "class": "keep",
+     "words": "leave it as it is: the media server converts it while you watch, and nothing changes on disk"
+    }
+   }
+  },
+  {
+   "file": {
+    "item_id": "9c8747279597998f3dd755befc7be3f0",
+    "source_id": "9c8747279597998f3dd755befc7be3f0",
+    "title": "The Lighthouse Keeper (2021)",
+    "kind": "movie",
+    "path": "/media/movies/The Lighthouse Keeper (2021)/The Lighthouse Keeper (2021).mkv",
+    "container": "mkv",
+    "size": 52100000000,
+    "video": {
+     "codec": "hevc",
+     "range": "DOVIWithEL",
+     "width": 3840,
+     "height": 2160,
+     "bit_depth": 10,
+     "dv_profile": 7,
+     "dv_enhancement_layer": true,
+     "dv_compat_id": 6
+    },
+    "audio": [
+     {
+      "index": 1,
+      "codec": "truehd",
+      "profile": "Dolby TrueHD + Dolby Atmos",
+      "channels": 8,
+      "language": "eng",
+      "default": true
+     },
+     {
+      "index": 2,
+      "codec": "ac3",
+      "channels": 6,
+      "language": "eng"
+     }
+    ],
+    "subtitles": [
+     {
+      "index": 3,
+      "codec": "subrip",
+      "language": "eng"
+     }
+    ]
+   },
+   "verdict": "will_not_direct_play",
+   "findings": [
+    {
+     "code": "dv_profile_7",
+     "reason": "Dolby Vision profile 7 (dual layer) is not played by this device; the transcode keeps HDR",
+     "remedy": "lossless",
+     "action": "dv_p7_to_p81",
+     "explain": "File analysis: the enhancement layer is minimal (MEL): it carries no picture data. Converting to profile 8.1 keeps the picture and the dynamic metadata; nothing visible is lost."
+    },
+    {
+     "code": "observed_not_direct",
+     "reason": "confirmed on DATE: Transcode: VideoRangeTypeNotSupported, AudioCodecNotSupported; video converted",
+     "remedy": "none",
+     "explain": "Observed on the device itself; this agrees with the forecast above."
+    }
+   ],
+   "provenance": {
+    "tier": 1,
+    "profile_id": "google-tv-streamer-4k.jellyfin-androidtv",
+    "source": "observed playback on Living Room TV · Jellyfin Android TV 0.18.4",
+    "verified": true,
+    "client_version": "0.18.4",
+    "checked_on": "DATE"
+   },
+   "choice": {
+    "recommended": {
+     "class": "lossless",
+     "action": "dv_p7_to_p81",
+     "finding": "dv_profile_7",
+     "words": "File analysis: the enhancement layer is minimal (MEL): it carries no picture data. Converting to profile 8.1 keeps the picture and the dynamic metadata; nothing visible is lost."
+    },
+    "alternative": {
+     "class": "keep",
+     "words": "leave it as it is: the media server converts it while you watch, and nothing changes on disk"
+    }
+   }
+  },
+  {
+   "file": {
+    "item_id": "73bec5264e68ba601b0f03fd77782f84",
+    "source_id": "73bec5264e68ba601b0f03fd77782f84",
+    "title": "The Quiet Orchard (2020)",
+    "kind": "movie",
+    "path": "/media/movies/The Quiet Orchard (2020)/The Quiet Orchard (2020).mkv",
+    "container": "mkv",
+    "size": 44800000000,
+    "video": {
+     "codec": "hevc",
+     "range": "DOVIWithEL",
+     "width": 3840,
+     "height": 2160,
+     "bit_depth": 10,
+     "dv_profile": 7,
+     "dv_enhancement_layer": true,
+     "dv_compat_id": 6
+    },
+    "audio": [
+     {
+      "index": 1,
+      "codec": "truehd",
+      "profile": "Dolby TrueHD + Dolby Atmos",
+      "channels": 8,
+      "language": "eng",
+      "default": true
+     },
+     {
+      "index": 2,
+      "codec": "ac3",
+      "channels": 6,
+      "language": "eng"
+     }
+    ]
+   },
+   "verdict": "will_not_direct_play",
+   "findings": [
+    {
+     "code": "dv_profile_7",
+     "reason": "Dolby Vision profile 7 (dual layer) is not played by this device; the transcode keeps HDR",
+     "remedy": "lossless",
+     "action": "dv_p7_to_p81",
+     "explain": "File analysis: the enhancement layer is minimal (MEL): it carries no picture data. Converting to profile 8.1 keeps the picture and the dynamic metadata; nothing visible is lost."
+    }
+   ],
+   "provenance": {
+    "tier": 4,
+    "profile_id": "google-tv-streamer-4k.jellyfin-androidtv",
+    "source": "one user's playback history, 2026-11; app 0.20.1 on a Google TV Streamer 4K with Jellyfin 12.4, measured DATE (the app's own profile report, live requests and rig playback); subtitle_burn_in from the app's own device report (0.20.1), which declares ASS and SSA only as burned into the video (Method Encode); not yet confirmed by a second report",
+    "verified": false
+   },
+   "choice": {
+    "recommended": {
+     "class": "lossless",
+     "action": "dv_p7_to_p81",
+     "finding": "dv_profile_7",
+     "words": "File analysis: the enhancement layer is minimal (MEL): it carries no picture data. Converting to profile 8.1 keeps the picture and the dynamic metadata; nothing visible is lost."
+    },
+    "alternative": {
+     "class": "keep",
+     "words": "leave it as it is: the media server converts it while you watch, and nothing changes on disk"
+    }
+   }
+  },
+  {
+   "file": {
+    "item_id": "e2362e448e9750ff7b71fd9f3a6ddada",
+    "source_id": "e2362e448e9750ff7b71fd9f3a6ddada",
+    "title": "Velvet Frequency (2013)",
+    "kind": "movie",
+    "path": "/media/movies/Velvet Frequency (2013)/Velvet Frequency (2013).mkv",
+    "container": "mkv",
+    "size": 9700000000,
+    "video": {
+     "codec": "h264",
+     "range": "SDR",
+     "width": 1920,
+     "height": 1080,
+     "bit_depth": 8
+    },
+    "audio": [
+     {
+      "index": 1,
+      "codec": "ac3",
+      "channels": 6,
+      "language": "eng",
+      "default": true
+     }
+    ],
+    "subtitles": [
+     {
+      "index": 0,
+      "codec": "subrip",
+      "language": "eng",
+      "external": true,
+      "path_given": true
+     },
+     {
+      "index": 2,
+      "codec": "ass",
+      "language": "eng"
+     },
+     {
+      "index": 3,
+      "codec": "ass",
+      "language": "eng"
+     }
+    ]
+   },
+   "verdict": "will_not_direct_play",
+   "findings": [
+    {
+     "code": "observed_not_direct",
+     "reason": "the server did not deliver this file directly on DATE (Transcode: SubtitleCodecNotSupported; video converted)",
+     "remedy": "none",
+     "explain": "The device profile did not predict this. The server names the subtitle format; the subtitle finding below says what can be done about it, and nothing else is proposed."
+    },
+    {
+     "code": "subtitle_burn_in",
+     "reason": "the media server converted the video for the subtitle track that was turned on (ASS, eng, track 2 of the file): its format is not shown on this device",
+     "remedy": "advice",
+     "explain": "There is already an SRT subtitle track in the same language beside the file; choosing it in the player shows the subtitles without converting the video — no conversion needed.",
+     "subtitle_track": {
+      "index": 2,
+      "language": "eng"
+     }
+    }
+   ],
+   "provenance": {
+    "tier": 1,
+    "profile_id": "google-tv-streamer-4k.jellyfin-androidtv",
+    "source": "observed playback on Living Room TV · Jellyfin Android TV 0.18.4",
+    "verified": true,
+    "client_version": "0.18.4",
+    "checked_on": "DATE"
+   },
+   "choice": {
+    "recommended": {
+     "class": "advice",
+     "finding": "subtitle_burn_in",
+     "words": "There is already an SRT subtitle track in the same language beside the file; choosing it in the player shows the subtitles without converting the video — no conversion needed."
+    },
+    "alternative": {
+     "class": "keep",
+     "words": "leave it as it is: the media server converts it while you watch, and nothing changes on disk"
+    }
+   }
+  },
+  {
+   "file": {
+    "item_id": "f24e22edcd7001d4bbc02c4a2956c09c",
+    "source_id": "f24e22edcd7001d4bbc02c4a2956c09c",
+    "title": "Distant Shores (2012)",
+    "kind": "movie",
+    "path": "/media/movies/Distant Shores (2012)/Distant Shores (2012).mkv",
+    "container": "mkv",
+    "size": 14800000000,
+    "video": {
+     "codec": "h264",
+     "range": "SDR",
+     "width": 1920,
+     "height": 1080,
+     "bit_depth": 8
+    },
+    "audio": [
+     {
+      "index": 1,
+      "codec": "dts",
+      "profile": "DTS-HD MA",
+      "channels": 6,
+      "language": "eng",
+      "default": true
+     }
+    ],
+    "subtitles": [
+     {
+      "index": 2,
+      "codec": "pgssub",
+      "language": "eng"
+     }
+    ]
+   },
+   "verdict": "unknown",
+   "findings": [
+    {
+     "code": "not_known_audio_codec",
+     "reason": "Not known yet whether this device plays DTS sound. Play this film there once; the service sees how it was delivered.",
+     "remedy": "none",
+     "explain": "The device profile does not say yet; nothing is wrong with the file."
+    }
+   ],
+   "provenance": {
+    "tier": 4,
+    "profile_id": "google-tv-streamer-4k.jellyfin-androidtv",
+    "source": "one user's playback history, 2026-11; app 0.20.1 on a Google TV Streamer 4K with Jellyfin 12.4, measured DATE (the app's own profile report, live requests and rig playback); subtitle_burn_in from the app's own device report (0.20.1), which declares ASS and SSA only as burned into the video (Method Encode); not yet confirmed by a second report",
+    "verified": false
+   },
+   "choice": {
+    "recommended": {
+     "class": "keep",
+     "words": "leave it as it is: nothing changes on disk until it is known whether it plays directly"
+    }
+   }
+  },
+  {
+   "file": {
+    "item_id": "f93c1d8c9d9b7d78e24360e2b3b711f9",
+    "source_id": "f93c1d8c9d9b7d78e24360e2b3b711f9",
+    "title": "Old Reel Stories (2004)",
+    "kind": "movie",
+    "path": "/media/movies/Old Reel Stories (2004)/Old Reel Stories (2004).avi",
+    "container": "avi",
+    "size": 1400000000,
+    "video": {
+     "codec": "mpeg4",
+     "range": "SDR",
+     "width": 720,
+     "height": 400,
+     "bit_depth": 8
+    },
+    "audio": [
+     {
+      "index": 1,
+      "codec": "mp3",
+      "channels": 2,
+      "language": "eng",
+      "default": true
+     }
+    ]
+   },
+   "verdict": "unknown",
+   "findings": [
+    {
+     "code": "not_known_container",
+     "reason": "Not known yet whether this device plays AVI files. Play this film there once; the service sees how it was delivered.",
+     "remedy": "none",
+     "explain": "The device profile does not say yet; nothing is wrong with the file."
+    },
+    {
+     "code": "not_known_video_codec",
+     "reason": "Not known yet whether this device plays MPEG-4 video. Play this film there once; the service sees how it was delivered.",
+     "remedy": "none",
+     "explain": "The device profile does not say yet; nothing is wrong with the file."
+    }
+   ],
+   "provenance": {
+    "tier": 4,
+    "profile_id": "google-tv-streamer-4k.jellyfin-androidtv",
+    "source": "one user's playback history, 2026-11; app 0.20.1 on a Google TV Streamer 4K with Jellyfin 12.4, measured DATE (the app's own profile report, live requests and rig playback); subtitle_burn_in from the app's own device report (0.20.1), which declares ASS and SSA only as burned into the video (Method Encode); not yet confirmed by a second report",
+    "verified": false
+   },
+   "choice": {
+    "recommended": {
+     "class": "keep",
+     "words": "leave it as it is: nothing changes on disk until it is known whether it plays directly"
+    }
+   }
+  },
+  {
+   "file": {
+    "item_id": "211102f045d71fddfd278e679976c76f",
+    "source_id": "211102f045d71fddfd278e679976c76f",
+    "title": "Copper Skies (2023)",
+    "kind": "movie",
+    "path": "/media/movies/Copper Skies (2023)/Copper Skies (2023).mkv",
+    "container": "mkv",
+    "size": 21400000000,
+    "video": {
+     "codec": "hevc",
+     "range": "HDR10",
+     "width": 3840,
+     "height": 2160,
+     "bit_depth": 10
+    },
+    "audio": [
+     {
+      "index": 1,
+      "codec": "eac3",
+      "profile": "Dolby Digital Plus",
+      "channels": 6,
+      "language": "eng",
+      "default": true
+     }
+    ],
+    "subtitles": [
+     {
+      "index": 2,
+      "codec": "subrip",
+      "language": "eng"
+     }
+    ]
+   },
+   "verdict": "direct_play_expected",
+   "findings": [],
+   "provenance": {
+    "tier": 1,
+    "profile_id": "google-tv-streamer-4k.jellyfin-androidtv",
+    "source": "observed playback on Living Room TV · Jellyfin Android TV 0.18.4",
+    "verified": true,
+    "client_version": "0.18.4",
+    "checked_on": "DATE"
+   },
+   "choice": {
+    "recommended": {
+     "class": "none",
+     "words": "nothing to do"
+    }
+   }
+  },
+  {
+   "file": {
+    "item_id": "8bc41b5ba7645ba89a65f66c02cf01b3",
+    "source_id": "8bc41b5ba7645ba89a65f66c02cf01b3",
+    "title": "Ember and Ash (2014)",
+    "kind": "movie",
+    "path": "/media/movies/Ember and Ash (2014)/Ember and Ash (2014).mkv",
+    "container": "mkv",
+    "size": 31200000000,
+    "video": {
+     "codec": "hevc",
+     "range": "HDR10",
+     "width": 3840,
+     "height": 2160,
+     "bit_depth": 10
+    },
+    "audio": [
+     {
+      "index": 1,
+      "codec": "truehd",
+      "profile": "Dolby TrueHD + Dolby Atmos",
+      "channels": 8,
+      "language": "eng",
+      "default": true
+     }
+    ]
+   },
+   "verdict": "direct_play_expected",
+   "findings": [],
+   "provenance": {
+    "tier": 4,
+    "profile_id": "google-tv-streamer-4k.jellyfin-androidtv",
+    "source": "one user's playback history, 2026-11; app 0.20.1 on a Google TV Streamer 4K with Jellyfin 12.4, measured DATE (the app's own profile report, live requests and rig playback); subtitle_burn_in from the app's own device report (0.20.1), which declares ASS and SSA only as burned into the video (Method Encode); not yet confirmed by a second report",
+    "verified": false
+   },
+   "choice": {
+    "recommended": {
+     "class": "none",
+     "words": "nothing to do"
+    }
+   }
+  },
+  {
+   "file": {
+    "item_id": "8bc41b5ba7645ba89a65f66c02cf01b3",
+    "source_id": "cfb7e00dcbdcf0652cc76ab3c9bd6c38",
+    "title": "Ember and Ash (2014)",
+    "kind": "movie",
+    "source_order": 1,
+    "path": "/media/movies/Ember and Ash (2014)/Ember and Ash (2014) - direct play.mkv",
+    "container": "mkv",
+    "size": 31802160128,
+    "video": {
+     "codec": "hevc",
+     "range": "HDR10",
+     "width": 3840,
+     "height": 2160,
+     "bit_depth": 10
+    },
+    "audio": [
+     {
+      "index": 1,
+      "codec": "truehd",
+      "profile": "Dolby TrueHD + Dolby Atmos",
+      "channels": 8,
+      "language": "eng"
+     },
+     {
+      "index": 2,
+      "codec": "eac3",
+      "profile": "Dolby Digital Plus",
+      "channels": 6,
+      "language": "eng",
+      "default": true
+     }
+    ]
+   },
+   "verdict": "direct_play_expected",
+   "findings": [],
+   "provenance": {
+    "tier": 4,
+    "profile_id": "google-tv-streamer-4k.jellyfin-androidtv",
+    "source": "one user's playback history, 2026-11; app 0.20.1 on a Google TV Streamer 4K with Jellyfin 12.4, measured DATE (the app's own profile report, live requests and rig playback); subtitle_burn_in from the app's own device report (0.20.1), which declares ASS and SSA only as burned into the video (Method Encode); not yet confirmed by a second report",
+    "verified": false
+   },
+   "choice": {
+    "recommended": {
+     "class": "none",
+     "words": "nothing to do"
+    }
+   }
+  },
+  {
+   "file": {
+    "item_id": "1919b79d29001df5fb45096526657a46",
+    "source_id": "1919b79d29001df5fb45096526657a46",
+    "title": "Harbour Lights — Fog Signals",
+    "kind": "episode",
+    "path": "/media/shows/Harbour Lights/Season 01/Harbour Lights - S01E02 - Fog Signals.mkv",
+    "container": "mkv",
+    "size": 2300000000,
+    "video": {
+     "codec": "h264",
+     "range": "SDR",
+     "width": 1920,
+     "height": 1080,
+     "bit_depth": 8
+    },
+    "audio": [
+     {
+      "index": 1,
+      "codec": "aac",
+      "profile": "LC",
+      "channels": 2,
+      "language": "eng",
+      "default": true
+     }
+    ],
+    "subtitles": [
+     {
+      "index": 2,
+      "codec": "ass",
+      "language": "eng"
+     }
+    ]
+   },
+   "verdict": "direct_play_expected",
+   "findings": [],
+   "provenance": {
+    "tier": 4,
+    "profile_id": "google-tv-streamer-4k.jellyfin-androidtv",
+    "source": "one user's playback history, 2026-11; app 0.20.1 on a Google TV Streamer 4K with Jellyfin 12.4, measured DATE (the app's own profile report, live requests and rig playback); subtitle_burn_in from the app's own device report (0.20.1), which declares ASS and SSA only as burned into the video (Method Encode); not yet confirmed by a second report",
+    "verified": false
+   },
+   "choice": {
+    "recommended": {
+     "class": "none",
+     "words": "nothing to do"
+    }
+   }
+  },
+  {
+   "file": {
+    "item_id": "5313ad78886cf2cd140d8d2924e90bec",
+    "source_id": "5313ad78886cf2cd140d8d2924e90bec",
+    "title": "Harbour Lights — The Tide Table",
+    "kind": "episode",
+    "path": "/media/shows/Harbour Lights/Season 01/Harbour Lights - S01E01 - The Tide Table.mkv",
+    "container": "mkv",
+    "size": 2100000000,
+    "video": {
+     "codec": "h264",
+     "range": "SDR",
+     "width": 1920,
+     "height": 1080,
+     "bit_depth": 8
+    },
+    "audio": [
+     {
+      "index": 1,
+      "codec": "aac",
+      "profile": "LC",
+      "channels": 2,
+      "language": "eng",
+      "default": true
+     }
+    ]
+   },
+   "verdict": "direct_play_expected",
+   "findings": [],
+   "provenance": {
+    "tier": 4,
+    "profile_id": "google-tv-streamer-4k.jellyfin-androidtv",
+    "source": "one user's playback history, 2026-11; app 0.20.1 on a Google TV Streamer 4K with Jellyfin 12.4, measured DATE (the app's own profile report, live requests and rig playback); subtitle_burn_in from the app's own device report (0.20.1), which declares ASS and SSA only as burned into the video (Method Encode); not yet confirmed by a second report",
+    "verified": false
+   },
+   "choice": {
+    "recommended": {
+     "class": "none",
+     "words": "nothing to do"
+    }
+   }
+  },
+  {
+   "file": {
+    "item_id": "2f028165c7abd2b315dbbd9364146aef",
+    "source_id": "1fbdabab366be00d9bdb5098cb473c52",
+    "title": "Lantern Street (2009)",
+    "kind": "movie",
+    "source_order": 1,
+    "path": "/media/movies/Lantern Street (2009)/Lantern Street (2009) - direct play.mkv",
+    "container": "mkv",
+    "size": 6791872512,
+    "video": {
+     "codec": "h264",
+     "range": "SDR",
+     "width": 1920,
+     "height": 1080,
+     "bit_depth": 8
+    },
+    "audio": [
+     {
+      "index": 1,
+      "codec": "aac",
+      "profile": "LC",
+      "channels": 2,
+      "language": "eng",
+      "default": true
+     }
+    ]
+   },
+   "verdict": "direct_play_expected",
+   "findings": [],
+   "provenance": {
+    "tier": 4,
+    "profile_id": "google-tv-streamer-4k.jellyfin-androidtv",
+    "source": "one user's playback history, 2026-11; app 0.20.1 on a Google TV Streamer 4K with Jellyfin 12.4, measured DATE (the app's own profile report, live requests and rig playback); subtitle_burn_in from the app's own device report (0.20.1), which declares ASS and SSA only as burned into the video (Method Encode); not yet confirmed by a second report",
+    "verified": false
+   },
+   "choice": {
+    "recommended": {
+     "class": "none",
+     "words": "nothing to do"
+    }
+   }
+  },
+  {
+   "file": {
+    "item_id": "6063f80064063c064bf97a31ed973aec",
+    "source_id": "6063f80064063c064bf97a31ed973aec",
+    "title": "Midnight Cartography (2016)",
+    "kind": "movie",
+    "path": "/media/movies/Midnight Cartography (2016)/Midnight Cartography (2016).mkv",
+    "container": "mkv",
+    "size": 26900000000,
+    "video": {
+     "codec": "hevc",
+     "range": "HDR10",
+     "width": 3840,
+     "height": 2160,
+     "bit_depth": 10
+    },
+    "audio": [
+     {
+      "index": 1,
+      "codec": "eac3",
+      "profile": "Dolby Digital Plus + Dolby Atmos",
+      "channels": 8,
+      "language": "eng",
+      "default": true
+     }
+    ]
+   },
+   "verdict": "direct_play_expected",
+   "findings": [],
+   "provenance": {
+    "tier": 1,
+    "profile_id": "google-tv-streamer-4k.jellyfin-androidtv",
+    "source": "observed playback on Living Room TV · Jellyfin Android TV 0.18.4",
+    "verified": true,
+    "client_version": "0.18.4",
+    "checked_on": "DATE"
+   },
+   "choice": {
+    "recommended": {
+     "class": "none",
+     "words": "nothing to do"
+    }
+   }
+  },
+  {
+   "file": {
+    "item_id": "dcb0b4863962732489c137e2bde3e77c",
+    "source_id": "dcb0b4863962732489c137e2bde3e77c",
+    "title": "The Long Signal (2015)",
+    "kind": "movie",
+    "path": "/media/movies/The Long Signal (2015)/The Long Signal (2015).mkv",
+    "container": "mkv",
+    "size": 24300000000,
+    "video": {
+     "codec": "hevc",
+     "range": "DOVIWithHDR10",
+     "width": 3840,
+     "height": 2160,
+     "bit_depth": 10,
+     "dv_profile": 8,
+     "dv_compat_id": 1
+    },
+    "audio": [
+     {
+      "index": 1,
+      "codec": "eac3",
+      "profile": "Dolby Digital Plus",
+      "channels": 6,
+      "language": "eng",
+      "default": true
+     }
+    ]
+   },
+   "verdict": "direct_play_expected",
+   "findings": [],
+   "provenance": {
+    "tier": 4,
+    "profile_id": "google-tv-streamer-4k.jellyfin-androidtv",
+    "source": "one user's playback history, 2026-11; app 0.20.1 on a Google TV Streamer 4K with Jellyfin 12.4, measured DATE (the app's own profile report, live requests and rig playback); subtitle_burn_in from the app's own device report (0.20.1), which declares ASS and SSA only as burned into the video (Method Encode); not yet confirmed by a second report",
+    "verified": false
+   },
+   "choice": {
+    "recommended": {
+     "class": "none",
+     "words": "nothing to do"
+    }
+   }
+  }
+ ]
+}

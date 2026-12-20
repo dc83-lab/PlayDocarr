@@ -1,0 +1,63 @@
+name: Player results
+description: The player results report your playdocarr prepared (Settings → Share results). This is how device profiles grow.
+title: "Player results: "
+labels: [player-results]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Paste the report exactly as the service shows it. It holds only closed lists of values —
+        profile id, app and version, file formats, what the media server said and did — never a
+        title, file name, path, address, user name or any id of your server or devices.
+
+        This issue is public under your GitHub account, and GitHub sees your browser's address.
+        A maintainer can delete the issue if you ask; copies made by others may persist.
+        No service? Use the "Device result" form instead.
+  - type: input
+    id: profile_id
+    attributes:
+      label: Profile id
+      description: Filled in by the link the service opens; "unknown" when no shipped profile was bound.
+      placeholder: e.g. google-tv-streamer-4k.jellyfin-androidtv
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: App
+      description: Filled in by the link; the player app as your media server names it.
+      placeholder: e.g. Jellyfin Android TV
+    validations:
+      required: true
+  - type: input
+    id: app_version
+    attributes:
+      label: App version
+      description: Filled in by the link; leave it as it is. "unknown" when the server did not say, or the version is not plain numbers (a beta, for example).
+      placeholder: e.g. 0.19.4
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report (JSON)
+      description: Copy it from Settings → Share results, or `playdocarr share report`. Paste it whole, unedited. If you attach the file in Note instead, write 'attached' here.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: note
+    attributes:
+      label: Note
+      description: |
+        Optional: anything the report cannot say — picture or sound problems on direct play, player
+        settings you changed. Attach the downloaded report file here only if it is too long
+        to paste or pasting it failed: an attachment uploads at once, even if you close this form
+        without posting, and anyone with its link can read it.
+  - type: checkboxes
+    id: license
+    attributes:
+      label: Licence
+      options:
+        - label: I dedicate this report to the public domain under CC0-1.0, so anyone may reuse it.
+          required: true

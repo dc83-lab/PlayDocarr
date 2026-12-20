@@ -1,0 +1,46 @@
+name: Bug
+description: Something does not work as the guides say.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. A security problem goes through the repository's Security tab
+        (Report a vulnerability), not here — see SECURITY.md. Leave out keys, tokens, setup codes,
+        server addresses and anything you would rather not publish; film titles are not needed.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what you saw instead (the exact message helps).
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your setup
+      description: Fill in what you know; "not sure" is a fine answer.
+      value: |
+        | | |
+        |---|---|
+        | PlayDocarr version (`playdocarr version`, or the image tag) | |
+        | Runs as | container image / own build; amd64 / arm64 |
+        | Host OS and filesystem of the library (ext4, XFS, Btrfs, ZFS, mergerfs, NFS, SMB…) | |
+        | Library mount | read-only / read-write; `--user` set or the default 65532 |
+        | Media server and version | Jellyfin / Emby / Plex, x.y.z |
+        | Playback device and app, with versions | |
+        | Listening on | loopback only / beyond, behind a reverse proxy or not |
+        | What happens to originals in that library | report only / keep both |
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      description: The service's log around the problem (`docker logs playdocarr`). Remove anything private.
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Screenshots, the output of `playdocarr fixes`, `playdocarr analyses` or `playdocarr journal`, steps to reproduce.

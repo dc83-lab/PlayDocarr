@@ -1,0 +1,17 @@
+[
+  {
+    "id": 30, "seriesId": 3, "seasonNumber": 1, "relativePath": "Season 01/Example Show S01E01.mkv",
+    "path": "/tv/Example Show/Season 01/Example Show S01E01.mkv", "size": 9000000000,
+    "dateAdded": "2026-05-02T10:00:00Z", "quality": {"quality": {"id": 18, "name": "WEBDL-2160p"}},
+    "mediaInfo": {
+      "audioBitrate": 768000, "audioChannels": 5.1, "audioCodec": "EAC3 Atmos", "audioLanguages": "eng", "audioStreamCount": 1,
+      "videoBitDepth": 10, "videoBitrate": 0, "videoCodec": "h265", "videoFps": 24, "videoDynamicRange": "HDR",
+      "videoDynamicRangeType": "DV HDR10", "resolution": "3840x2160", "runTime": "45:00", "scanType": "Progressive",
+      "subtitles": "eng"
+    }
+  },
+  {
+    "id": 31, "seriesId": 3, "seasonNumber": 1, "relativePath": "Season 01/Example Show S01E02.mkv",
+    "path": "/tv/Example Show/Season 01/Example Show S01E02.mkv", "size": 8000000000
+  }
+]

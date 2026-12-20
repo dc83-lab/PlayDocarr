@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>PlayDocarr</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header><div class="bar">
+  <a class="brand" href="#/home"><img src="icon.svg" alt="">PlayDocarr</a>
+  <a id="mode" class="badge" href="#/settings?a=s-fixing" title="What this server is allowed to do"></a>
+  <span id="devsw" class="devsw">
+    <select id="devsel" class="hide" aria-label="Device you watch on" aria-describedby="devwhy"></select>
+    <a id="devpick" class="hide" href="#/devices">Choose your device</a>
+    <span id="devwhy" class="sr"></span>
+  </span>
+  <nav id="nav" aria-label="Main">
+    <a href="#/home">Home</a><a href="#/library">Library</a><a href="#/activity">Activity</a>
+    <a href="#/devices">Devices</a><a href="#/settings">Settings</a>
+  </nav>
+  <button id="more" class="ghost" type="button" aria-expanded="false" aria-controls="aux" aria-label="Help and log out">⋯</button>
+  <span id="aux"><a href="#/help">Help</a><button id="logout" class="ghost small hide" type="button">Log out</button></span>
+</div></header>
+<main>
+  <form id="tokcard" class="card banner hide" autocomplete="off">
+    <h3>Sign in</h3>
+    <div class="mut small">Enter the one-time setup code from the service's log, or an access token (<code>PLAYDOCARR_API_TOKEN</code> or a named token). The page keeps a session cookie, never the token.</div>
+    <div id="signincode" class="small hide" style="margin-top:6px">A setup code is waiting. It is in the service's log (for a container: <code>docker logs</code>), looks like <code>ABCD-EFGH-IJKL-MNOP</code>, works once and for an hour after the start.</div>
+    <div class="row" style="margin-top:10px"><input id="tok" type="password" autocomplete="off" aria-label="Setup code or access token" style="flex:1;min-width:200px"><button id="toksave" type="submit">Sign in</button></div>
+    <div id="signinmsg" class="small" role="status"></div>
+  </form>
+  <div id="view"></div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

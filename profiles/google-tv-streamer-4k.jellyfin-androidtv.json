@@ -1,0 +1,21 @@
+{
+  "id": "google-tv-streamer-4k.jellyfin-androidtv",
+  "name": "Google TV Streamer (4K) · Jellyfin for Android TV (built-in player)",
+  "device": "Google TV Streamer (4K)",
+  "client": "Jellyfin for Android TV",
+  "server": "jellyfin",
+  "match_clients": ["Jellyfin for Android TV", "Jellyfin Android TV"],
+  "tier": 4,
+  "verified": false,
+  "source": "one user's playback history, 2026-11; app 0.20.1 on a Google TV Streamer 4K with Jellyfin 12.4, measured 2026-12-06 (the app's own profile report, live requests and rig playback); subtitle_burn_in from the app's own device report (0.20.1), which declares ASS and SSA only as burned into the video (Method Encode); not yet confirmed by a second report",
+  "containers": ["mkv", "mp4", "ts", "webm"],
+  "video_codecs": ["h264", "hevc", "vp9", "av1"],
+  "dolby_vision_profiles": [8],
+  "dolby_vision_base_layer_fallback": true,
+  "dolby_vision_range_types": {"DOVIWithEL": "transcode_hdr", "DOVIWithELHDR10Plus": "transcode_hdr"},
+  "refused_range_types": ["HDR10Plus"],
+  "audio_codecs": ["aac", "ac3", "eac3", "mp3", "opus", "flac", "truehd"],
+  "subtitle_burn_in": ["ass", "ssa"],
+  "not_known": {"containers": ["avi"], "video_codecs": ["mpeg4", "mpeg2video", "vc1"], "audio_codecs": ["dts"]},
+  "notes": "Dolby Vision profile 7 (DOVIWithEL, DOVIWithELHDR10Plus) is refused by the app and transcoded, mostly to HEVC HDR; one profile 7 file fell to an H.264 SDR transcode and stalled, on this box and on an Amlogic box. Profile 8 with HDR10+ metadata and TrueHD plays directly. The app also refuses plain HDR10+ (HDR10Plus) on this box. Profile 5 was seen failing in 2026-11 history. AVI, older video codecs and DTS have not been checked."
+}

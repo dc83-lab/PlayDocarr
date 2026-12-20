@@ -1,0 +1,20 @@
+{
+  "id": "google-tv-streamer-4k.emby-androidtv",
+  "name": "Google TV Streamer (4K) · Emby for Android TV",
+  "device": "Google TV Streamer (4K)",
+  "client": "Emby for Android TV",
+  "client_version": "2.5.05g",
+  "server": "emby",
+  "match_clients": ["AndroidTv", "Emby for Android TV"],
+  "tier": 4,
+  "verified": false,
+  "checked_on": "2026-12-09",
+  "source": "rig playback on one Google TV Streamer 4K, 2026-12-09, five files; app version 2.5.05g with Emby Server 4.10.3 (the server's session view after 40 s); not yet confirmed by a second report",
+  "containers": ["mkv"],
+  "video_codecs": ["h264", "hevc"],
+  "dolby_vision_profiles": [7],
+  "dolby_vision_base_layer_fallback": false,
+  "audio_codecs": ["aac", "ac3"],
+  "not_known": {"containers": ["mp4", "webm", "avi"], "video_codecs": ["vp9", "av1", "mpeg4", "mpeg2video", "vc1"], "audio_codecs": ["dts", "eac3", "truehd", "mp3", "opus", "flac"]},
+  "notes": "Measured on five files. HEVC 2160p HDR10+ with AAC in MKV, and H.264 1080p with DTS 5.1 in MKV, were sent unchanged. DTS 5.1 played directly but a DTS-HD MA 7.1 track was converted to E-AC-3 (the server's reason: DirectPlayError); a profile cannot tell DTS from DTS-HD MA, so DTS stays not known here. An HEVC HDR10 file in M2TS was remuxed to TS by the server (ContainerNotSupported), so TS is not listed: Emby names .ts and .m2ts files both mpegts and decides by that name, so a plain .ts file is expected to be remuxed too, though none was played. A Dolby Vision profile 7 file (HDR10 base layer, full enhancement layer) with AC-3 was sent unchanged (Emby reports such playback as DirectStream with nothing transcoded, which the doctor counts as direct play); whether the box showed it in Dolby Vision or as its HDR10 base layer was not checked. Profile 8 has not been checked. Emby does not report HDR10+, so this profile says nothing about it."
+}

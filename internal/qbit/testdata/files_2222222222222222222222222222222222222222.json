@@ -1,0 +1,5 @@
+[
+  {"index": 0, "name": "Example.Show.S01.2160p.WEB-DL/Example.Show.S01E01.2160p.WEB-DL.mkv", "size": 3000000000, "progress": 1, "priority": 1, "is_seed": true, "piece_range": [0, 715], "availability": -1},
+  {"index": 1, "name": "Example.Show.S01.2160p.WEB-DL/Example.Show.S01E02.2160p.WEB-DL.mkv", "size": 3100000000, "progress": 1, "priority": 1, "is_seed": true, "piece_range": [715, 1455], "availability": -1},
+  {"index": 2, "name": "Example.Show.S01.2160p.WEB-DL/Sample/sample.mkv", "size": 50000000, "progress": 1, "priority": 1, "is_seed": true, "piece_range": [1455, 1467], "availability": -1}
+]

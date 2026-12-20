@@ -1,0 +1,58 @@
+name: Device result
+description: What played directly on your device, and what did not. This is how device profiles grow.
+labels: [device-result]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One device and app per report; several files are welcome. No film titles are needed — the
+        format is what matters. Results are used in device profiles, which are CC0-1.0 (public
+        domain), so anyone may reuse them.
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      description: Maker, model and, if you know it, the system version.
+      placeholder: e.g. Google TV Streamer 4K, Android TV 14
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: Player app and version
+      placeholder: e.g. Jellyfin for Android TV 0.19.x
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: Media server and version
+      placeholder: e.g. Jellyfin 10.11.x
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Files and what happened
+      description: |
+        One line per file: its format (container, video codec, HDR / Dolby Vision profile, audio,
+        subtitles) and how it played — direct play, direct stream or transcode, and the reason the
+        server gave if any. The Library screen or `playdocarr report --json` shows the format; the Devices
+        screen shows how a file was delivered. Say whether it was the original or a copy the service
+        made.
+      value: |
+        | Format | How it played | Reason given | Original or copy |
+        |---|---|---|---|
+        | | | | |
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: Player settings that matter
+      description: Refresh-rate or resolution switching, a bitrate limit, passthrough on or off, "direct play only" options.
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Picture or sound problems on direct play, how sure you are, the app's device report if you captured it (`playdocarr players capture`).

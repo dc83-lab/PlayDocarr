@@ -1,0 +1,12 @@
+[
+  {"id": 1, "title": "Example Film", "year": 2020, "path": "/movies/Example Film (2020)", "monitored": true, "hasFile": true,
+   "movieFile": {"id": 101, "movieId": 1, "relativePath": "Example Film (2020) Remux-2160p.mkv",
+                 "path": "/movies/Example Film (2020)/Example Film (2020) Remux-2160p.mkv", "size": 50000000000,
+                 "dateAdded": "2026-05-02T10:00:00Z", "quality": {"quality": {"id": 31, "name": "Remux-2160p"}}}},
+  {"id": 2, "title": "Other Film", "year": 2019, "path": "/movies/Other Film (2019)", "monitored": true, "hasFile": true,
+   "movieFile": {"id": 102, "movieId": 2, "relativePath": "Other Film (2019).mkv", "size": 8000000000}},
+  {"id": 3, "title": "Wanted Film", "year": 2024, "path": "/movies/Wanted Film (2024)", "monitored": true, "hasFile": false},
+  {"id": 4, "title": "Manual Film", "year": 2001, "path": "/movies/Manual Film (2001)", "monitored": false, "hasFile": true,
+   "movieFile": {"id": 104, "movieId": 4, "relativePath": "Manual Film (2001).mkv",
+                 "path": "/movies/Manual Film (2001)/Manual Film (2001).mkv", "size": 4000000000}}
+]

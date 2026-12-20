@@ -1,0 +1,65 @@
+{
+  "id": "mecool-km2-plus.jellyfin-androidtv",
+  "name": "Mecool KM2 Plus · Jellyfin for Android TV (built-in player)",
+  "device": "Mecool KM2 Plus (Amlogic S905X4, Android TV 14)",
+  "client": "Jellyfin for Android TV",
+  "client_version": "0.20.1",
+  "server": "jellyfin",
+  "match_clients": [
+    "Jellyfin for Android TV",
+    "Jellyfin Android TV"
+  ],
+  "tier": 4,
+  "verified": false,
+  "checked_on": "2026-11-30",
+  "source": "the app's own profile report (app 0.20.1, Jellyfin 12.4) and rig playback of seven Dolby Vision profile 7 files and two profile 8.1 copies on one Mecool KM2 Plus, 2026-11-28 to 2026-11-30; subtitle_burn_in from the same report, which declares ASS and SSA only as burned into the video (Method Encode); not yet confirmed by a second report",
+  "containers": [
+    "mkv",
+    "mp4",
+    "m4v",
+    "mov",
+    "ts",
+    "webm"
+  ],
+  "video_codecs": [
+    "h264",
+    "hevc",
+    "av1",
+    "vp9",
+    "mpeg2video"
+  ],
+  "dolby_vision_profiles": [
+    5,
+    7,
+    8
+  ],
+  "dolby_vision_base_layer_fallback": false,
+  "dolby_vision_range_types": {
+    "DOVIWithEL": "transcode_hdr",
+    "DOVIWithELHDR10Plus": "direct",
+    "DOVIInvalid": "transcode_hdr"
+  },
+  "audio_codecs": [
+    "aac",
+    "ac3",
+    "eac3",
+    "mp3",
+    "opus",
+    "flac",
+    "truehd",
+    "dts"
+  ],
+  "subtitle_burn_in": [
+    "ass",
+    "ssa"
+  ],
+  "not_known": {
+    "containers": [
+      "avi"
+    ],
+    "video_codecs": [
+      "mpeg4"
+    ]
+  },
+  "notes": "Measured on the rig, with a TV that has no Dolby Vision: profile 7 files that also carry HDR10+ (DOVIWithELHDR10Plus) played directly through the box's Dolby Vision decoder; profile 7 files without HDR10+ (DOVIWithEL) were refused (VideoRangeTypeNotSupported) and transcoded, mostly to HEVC HDR10, but one fell back mid-play to an H.264 SDR transcode and stalled, twice; two profile 8.1 copies with HDR10+ (DOVIWithHDR10Plus) played directly. Everything else comes from the app's own profile report, which lists these containers and codecs for direct play and refuses only DOVIWithEL and DOVIInvalid among HEVC range types: profile 5, plain HDR10+ and the audio codecs have not been played on the rig, and what a DOVIInvalid file is transcoded to is not measured. The report also lists DTS, but no DTS file has been played here and a DTS-HD MA track was converted on another box, so DTS stays not known. VC-1 is refused by the report. A DTS 5.1 film played directly (2026-12-09, app 0.20.2); the box decoded the sound itself, with the system's surround setting on Auto and a TV that takes no DTS."
+}
