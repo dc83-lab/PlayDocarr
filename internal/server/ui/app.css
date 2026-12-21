@@ -198,6 +198,20 @@ ul.plain{padding-left:18px;margin:6px 0}
 body[data-role=read] #view button:not(.tile):not([data-pick]):not(.keep){display:none}
 .nw{white-space:nowrap;word-break:normal}
 
+/* Set-up and sign-in: one centred card per step, fields stacked. */
+body.onb .bar>:not(.brand),body.onb #nav{display:none!important}
+body.onb .bar{justify-content:center}body.onb .brand{margin:14px auto}
+body.onb main{max-width:480px;padding:28px 16px 48px}
+.onb-card{background:var(--surface);border:1px solid var(--hairline);border-radius:12px;padding:24px;margin:12px 0}
+.onb-card h2{margin:4px 0 8px}
+.onb-card label{display:block;margin:16px 0 6px;font-size:.875rem;color:var(--text-2)}
+.onb-card input:not([type=checkbox]):not([type=radio]),.onb-card select{display:block;width:100%;background:var(--well)}
+.onb-card .row{flex-direction:column;align-items:stretch;gap:10px}
+.onb-card .row>*,button.wide{width:100%;text-align:center}button.wide{margin-top:20px}
+.onb-bar{height:4px;background:var(--hairline);border-radius:2px;margin-top:8px;overflow:hidden}.onb-bar i{display:block;height:100%;background:var(--accent)}
+.onb-foot{display:flex;justify-content:space-between;align-items:center;margin:4px 2px}.onb-note{margin:8px 2px}
+#wstep #s-server>h3{display:none}#wstep .card{border-top:0;padding:8px 0;margin:0}
+
 /* Touch: every control at least 44x44. */
 @media (pointer: coarse){
   button,.btn,select,input:not([type=checkbox]):not([type=radio]),nav a,.badge,summary,.cr{min-height:44px;min-width:44px}
@@ -239,6 +253,7 @@ body[data-role=read] #view button:not(.tile):not([data-pick]):not(.keep){display
   .lanes{grid-template-columns:repeat(2,minmax(0,1fr))}
   .inbox{grid-template-columns:minmax(0,1fr)}
   .icard .row button{flex:1 1 100%}
+  body.onb main{padding:16px 12px 40px}.onb-card{padding:18px}
 }
 
 /* Motion only on data change, and none at all when the user asks for less. */

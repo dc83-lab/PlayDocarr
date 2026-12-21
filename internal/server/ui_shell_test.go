@@ -141,7 +141,7 @@ func TestUIShellDeviceSwitch(t *testing.T) {
 	}
 	for _, want := range []string{
 		// Every route and every device read redraws it: another client may have switched.
-		"  closeMore();\n  drawDeviceSwitch();\n  const v = $('#view');",
+		"  closeMore();\n  // Set-up is a focused flow: one small card per step, no navigation around it.\n  document.body.classList.toggle('onb', name === 'setup');\n  drawDeviceSwitch();\n  const v = $('#view');",
 		"drawDeviceSwitch(); // another browser, the CLI or an agent may have switched it",
 		// "⋯" opens Help and Log out; Escape and a click elsewhere close it.
 		"$('#more').setAttribute('aria-expanded', String(open));",

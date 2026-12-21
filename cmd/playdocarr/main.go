@@ -163,9 +163,14 @@ Environment:
   PLAYDOCARR_HDR10PLUS_TOOL    hdr10plus_tool executable for the HDR10+ fix (default: hdr10plus_tool on PATH;
                         optional — without it only that fix is off)
   PLAYDOCARR_API_TOKEN         owner token for the API and the page's sign-in. Optional: beyond loopback
-                        without it, serve prints a one-time setup code to its log for the first
-                        sign-in. The client commands send it (a named token works too); playdocarr mcp
-                        sends it to /mcp, which takes only an agent token
+                        without it (and without an owner account), the page offers the first
+                        visit to make the owner account for an hour after the start, and serve
+                        prints a one-time setup code to its log. The client commands send it (a
+                        named token works too); playdocarr mcp sends it to /mcp, which takes only an
+                        agent token
+  PLAYDOCARR_ACCOUNT_SETUP     "on" opens that first-visit set-up at this start even though an owner
+                        account or token exists: the way back in after a forgotten password.
+                        Remove it once the account is made
   PLAYDOCARR_TELEGRAM_TOKEN    Telegram bot token for notifications (one saved in Settings wins)
   PLAYDOCARR_SERVER            server the client commands talk to (default http://127.0.0.1:8787)
   TZ                    time zone the fix hours and breaks are read in, e.g. Europe/Paris (default:
@@ -332,10 +337,19 @@ func serve() error {
 		return err
 	}
 	addr, token := env("PLAYDOCARR_LISTEN", "127.0.0.1:8787"), os.Getenv("PLAYDOCARR_API_TOKEN")
+	var openSetup bool
+	switch v := os.Getenv("PLAYDOCARR_ACCOUNT_SETUP"); v {
+	case "on":
+		openSetup = true
+	case "", "off":
+	default:
+		return fmt.Errorf("PLAYDOCARR_ACCOUNT_SETUP=%s: must be on or off", v)
+	}
 	// Beyond loopback every request needs a credential: PLAYDOCARR_API_TOKEN, a named
-	// token, or the session a person opened with the one-time setup code.
+	// token, or the session a person opened with the owner account or the
+	// one-time setup code.
 	media := &server.Media{}
-	cfg := server.Config{Profiles: profiles, Token: token, LoginRequired: !loopback(addr), Version: version, Media: media,
+	cfg := server.Config{Profiles: profiles, Token: token, LoginRequired: !loopback(addr), OpenSetup: openSetup, Version: version, Media: media,
 		Connect: connect, Adapters: adapters}
 	dataDir := env("PLAYDOCARR_DATA_DIR", "data")
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
@@ -362,6 +376,7 @@ func serve() error {
 	cfg.Forecasts = db
 	cfg.SubtitlePicks = db
 	cfg.Tokens = db
+	cfg.Accounts = db
 	cfg.Audit = db
 	if cfg.ForecastEnv, cfg.ForecastGap, err = server.ForecastEnv(os.Getenv); err != nil {
 		return err
@@ -655,13 +670,17 @@ func serve() error {
 		}
 	}()
 	fmt.Fprintf(os.Stderr, "playdocarr %s: %s, listening on http://%s, %s\n", version, mode, addr, words.Count(len(profiles), "device profile", ""))
-	// No owner credential yet and reachable beyond loopback: the first visit
-	// signs in with a code printed here, once. It works once, for an hour.
+	// No owner credential yet and reachable beyond loopback: for an hour the
+	// first visit makes the owner account on the page; the code printed here
+	// signs in once instead.
 	if code, until, ok, err := api.IssueSetupCode(); err != nil {
 		return fmt.Errorf("setup code: %w", err)
 	} else if ok {
-		fmt.Fprintf(os.Stderr, "playdocarr: setup code %s — open the web page and enter it to sign in as the owner. "+
-			"It works once, until %s; restart the service for a new one.\n", code, until.Local().Format("15:04 MST"))
+		fmt.Fprintf(os.Stderr, "playdocarr: set-up open until %s — open the web page to make the owner account "+
+			"(or sign in once with the setup code %s); restart the service to open it again.\n", until.Local().Format("15:04 MST"), code)
+		if openSetup {
+			fmt.Fprintf(os.Stderr, "playdocarr: PLAYDOCARR_ACCOUNT_SETUP=on opened the set-up; remove it once the account is made.\n")
+		}
 	}
 	s := &http.Server{Addr: addr, Handler: api.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	errc := make(chan error, 1)
@@ -991,6 +1010,7 @@ func installSettings(getenv func(string) string, scratchDefault string) []server
 	}{
 		{"PLAYDOCARR_LISTEN", "127.0.0.1:8787", "Address of the web page and API. Anything but loopback needs a sign-in for every request.", false},
 		{"PLAYDOCARR_API_TOKEN", "", "Owner token for the API and the page's sign-in.", true},
+		{"PLAYDOCARR_ACCOUNT_SETUP", "off", "'on' opens the first-visit set-up at this start even though an owner account or token exists: the way back in after a forgotten password. Remove it once the account is made.", false},
 		{"PLAYDOCARR_DATA_DIR", "data", "Database, saved settings and scratch. Holds the media-server key unencrypted — protect it.", false},
 		{"PLAYDOCARR_PROFILES_DIR", "profiles", "Curated device profiles (JSON).", false},
 		{"PLAYDOCARR_MEDIA_SERVER", "jellyfin", "Kind of media server (jellyfin, emby, plex) used when none is saved in Settings.", false},

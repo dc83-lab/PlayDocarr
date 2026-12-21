@@ -3,6 +3,14 @@
 Newest first. Versions before the first public release were tried on test installs only; their
 entries are short.
 
+## 1.0.1
+- **The first visit makes the owner account.** Within an hour of the first start the page asks for a
+  name and a password and signs you in; from then on you sign in with them, on any device. No more
+  copying a code out of the container's log (it is still printed, as a fallback). The password is
+  kept only as a salted PBKDF2-SHA256 key; change it under Settings → Agents & access (it signs out
+  every other browser). Forgot it: restart with `PLAYDOCARR_ACCOUNT_SETUP=on`. Existing installs with
+  `PLAYDOCARR_API_TOKEN` keep signing in with it and can make the account in the same place.
+
 ## 1.0.0
 The surface a stranger meets on a first install.
 - **New logo and icon**, new pictures in the README, and the page's header no longer touches the top edge in a narrow window.

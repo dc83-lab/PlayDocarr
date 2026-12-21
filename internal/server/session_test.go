@@ -57,7 +57,7 @@ func newSessionRig(t *testing.T, envToken string, loginRequired bool, tokens map
 	lib := fakeLib{[]diagnose.File{{Title: "ok", Container: "mkv", Video: &diagnose.Video{Codec: "hevc"},
 		Audio: []diagnose.Audio{{Codec: "ac3"}}}}}
 	rig.api = New(Config{Library: lib, Profiles: []diagnose.Profile{prof}, LibraryRoots: []string{"/library"},
-		Token: envToken, LoginRequired: loginRequired, Tokens: db, Audit: db, Version: "test", Now: rig.clock.now})
+		Token: envToken, LoginRequired: loginRequired, Tokens: db, Accounts: db, Audit: db, Version: "test", Now: rig.clock.now})
 	s := httptest.NewServer(rig.api.Handler())
 	t.Cleanup(s.Close)
 	rig.url = s.URL
@@ -464,7 +464,8 @@ func TestUISessionSignIn(t *testing.T) {
 	defer s.Close()
 	js, html := get(t, s.URL, "/app.js"), get(t, s.URL, "/index.html")
 	for _, want := range []string{
-		"sessionCall('POST', {secret})", "h['X-DPD-CSRF'] = csrf", "credentials: 'same-origin'",
+		"postSignIn({secret}", "postSignIn({name, password: pw, create: true}", "postSignIn({name, password}",
+		"session.account_setup_open", "session.account_exists", "h['X-DPD-CSRF'] = csrf", "credentials: 'same-origin'",
 		"if (r.status === 401) { await askSignIn(j.message); return api(path, opt); }",
 		"j.error === 'csrf_failed' && !opt.csrfRetried", "store.del('dpd_token')", "sessionCall('DELETE')",
 		"session.setup_code_waiting", "bootSession().then(loadBase)",
@@ -478,7 +479,8 @@ func TestUISessionSignIn(t *testing.T) {
 			t.Errorf("app.js uses %s", bad)
 		}
 	}
-	for _, want := range []string{`<form id="tokcard"`, `<button id="toksave" type="submit">Sign in</button>`,
+	for _, want := range []string{`<form id="tokcard"`, `<form id="acctcard"`, `autocomplete="new-password"`,
+		`autocomplete="current-password"`, `PLAYDOCARR_ACCOUNT_SETUP=on`, `<button id="toksave" type="submit" class="wide">Sign in</button>`,
 		`<button id="logout" class="ghost small hide" type="button">Log out</button>`, `id="signincode"`, `id="signinmsg"`,
 		`type="password"`} {
 		if !strings.Contains(html, want) {

@@ -69,7 +69,10 @@ paths:
         X-DPD-CSRF, and expires_at when the session ends unless used again), "bearer" or
         "local" (the no-token loopback owner). login_required is true when a request with no
         credential is refused; setup_code_waiting is true while the one-time setup code printed
-        to the log at start can still be used.
+        to the log at start can still be used; account_setup_open is true while POST /session
+        with create may make the owner account (the first-visit set-up: for an hour after a start
+        with no owner account and no owner token, or with PLAYDOCARR_ACCOUNT_SETUP=on); account_exists is
+        true once the owner account was made.
       security: []
       responses:
         "200":
@@ -87,13 +90,19 @@ paths:
                   expires_at: {type: string, format: date-time}
                   login_required: {type: boolean}
                   setup_code_waiting: {type: boolean}
+                  account_setup_open: {type: boolean}
+                  account_exists: {type: boolean}
     post:
       x-dpd-role: none
-      summary: Sign in — the page's session cookie for a setup code or a token
+      summary: Sign in — the page's session cookie for the owner account, a setup code or a token
       description: >
-        secret is the one-time setup code from the log (dashes and letter case do not matter;
-        it works once and for an hour after the start; it is printed only when the service
-        listens beyond loopback and has no owner credential yet), PLAYDOCARR_API_TOKEN, or a named
+        name and password sign in with the owner account (the name without regard to letter
+        case). With create true they make the owner account instead, only while
+        account_setup_open (else 409 setup_closed); the first such request closes the set-up and
+        uses up the setup code, so two first visitors cannot both make one. A password is 8 to
+        256 characters; it is kept only as a salted PBKDF2-SHA256 key. secret is the one-time setup code from the log (dashes and letter case do not matter;
+        it works once and for an hour after the start; it is printed when the set-up opens: the
+        service listens beyond loopback and has no owner credential yet, or PLAYDOCARR_ACCOUNT_SETUP=on), PLAYDOCARR_API_TOKEN, or a named
         token's secret. The credential is read from the body only, never from a URL. On
         success the dpd_session cookie is set and the answer carries the session's csrf_token.
         A browser request from another site is refused (403 cross_site). The audit records
@@ -106,13 +115,16 @@ paths:
           application/json:
             schema:
               type: object
-              required: [secret]
               properties:
                 secret: {type: string}
+                name: {type: string}
+                password: {type: string}
+                create: {type: boolean}
       responses:
         "201": {description: "signed in: the same fields as GET /session, with via session and csrf_token"}
-        "400": {description: bad_request}
-        "401": {description: "login_failed (neither the setup code nor a valid token), setup_code_expired, token_revoked or token_expired"}
+        "400": {description: "bad_request, or invalid_account (fields names name or password) when making the account"}
+        "401": {description: "login_failed (wrong name or password, or neither the setup code nor a valid token), setup_code_expired, token_revoked or token_expired"}
+        "409": {description: "setup_closed: create was sent while the first-visit set-up is not open"}
         "403": {description: "cross_site, or agent_token_for_agents: an agent token is for agents, not for this page (an agent token may still call GET and DELETE /session, so a stray session can sign out)"}
         "429":
           description: "too_many_attempts: 10 failed sign-ins (login_failed) from this client address within 10 minutes; every sign-in from it is refused until the oldest of them is 10 minutes old. Retry-After says how many seconds that is. A successful owner sign-in clears the count (a read-token sign-in does not); the count lives in memory only. A wrong bearer token on any route counts the same and is refused the same way (429 before the token is compared). The address is the TCP peer's, never a forwarded-for header: behind a reverse proxy every browser shares the proxy's address, so ten wrong guesses through it lock sign-in for everyone behind it for up to 10 minutes."
@@ -128,6 +140,39 @@ paths:
       responses:
         "200": {description: "{signed_out: true}"}
         "403": {description: "csrf_failed or cross_site"}
+  /account/password:
+    put:
+      x-dpd-role: owner
+      summary: Set the owner account's password, or make the account
+      description: >
+        new_password (8 to 256 characters) becomes the owner account's password. With an
+        account, current_password must be its password (a wrong one counts toward the sign-in
+        limit) and name, if sent, renames it. Without one (an owner signed in with a token or
+        the setup code), name is required and the account is made. Every other session of the
+        account ends at its next request (401 password_changed); the caller's own stays.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [new_password]
+              properties:
+                name: {type: string}
+                current_password: {type: string}
+                new_password: {type: string}
+      responses:
+        "200":
+          description: the account's name and when its password was set
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: {type: string}
+                  password_at: {type: string, format: date-time}
+        "400": {description: "bad_request, or invalid_account with fields: name, new_password or current_password"}
+        "404": {description: not_found — this service keeps no accounts}
   /profiles:
     get:
       x-dpd-role: read

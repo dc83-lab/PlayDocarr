@@ -64,32 +64,38 @@ type Config struct {
 	Token        string   // owner token (PLAYDOCARR_API_TOKEN); empty = no credential acts as owner "local", unless LoginRequired
 	// LoginRequired is set when the service listens beyond loopback: a request
 	// with no credential is then refused even without Token, and the first
-	// visit signs in with the one-time setup code (IssueSetupCode).
+	// visit makes the owner account, or signs in with the one-time setup code
+	// (IssueSetupCode).
 	LoginRequired bool
-	Tokens        TokenStore                       // named tokens with roles; nil = none
-	Audit         AuditStore                       // the audit journal of writes and refusals; nil = not kept
-	Logf          func(format string, args ...any) // nil = nothing is logged
-	Version       string
-	Reports       ReportStore // nil = keep the last few in memory (tests, a quick try-out)
-	Observed      Observed    // nil = no playback evidence; reports are forecasts only
-	Media         *Media      // nil = a fixed connection built from Library
-	Connect       Connect     // nil = the connection cannot be changed through the API
-	Settings      SettingsStore
-	Analysis      Analyser             // nil = no file analysis; profile 7 files stay "needs analysis"
-	Fixes         Fixer                // nil = no fixes; the server only reports
-	Plans         *plans.Service       // plans and decisions; nil = none (their endpoints answer 503)
-	Journal       JournalReader        // the placement journal, read-only; nil = its endpoint answers 503
-	PurgeRuns     PurgeRunStore        // retention purge run summaries; nil = not kept, last_run is null
-	Tools         []tools.Status       // the media tools found at start-up, for /health
-	Installation  []InstallSetting     // environment settings in force, shown read-only in Settings
-	Adapters      mediaserver.Registry // media-server kinds this build can connect to; nil = not listed
-	Players       PlayersStore         // nil = onboarding records are not kept
-	Devices       DeviceStore          // named devices; nil = none are kept
-	Captures      CaptureStore         // nil = no capture windows; their endpoints answer 503
-	Notifier      *Notifier            // nil = no notifications; their endpoints answer 503
-	Prefs         PrefsStore           // work, placement and forecast settings; nil = kept in memory
-	ForecastEnv   string               // PLAYDOCARR_FORECAST: "on" or "off" fixes the forecast switch; "" = the stored setting decides
-	ForecastGap   time.Duration        // least time between two questions; 0 = DefaultForecastEvery
+	// OpenSetup (PLAYDOCARR_ACCOUNT_SETUP=on) opens the first-visit set-up at this
+	// start even though an owner credential exists: the way back in after a
+	// forgotten password, for whoever controls the service's settings.
+	OpenSetup    bool
+	Accounts     AccountStore                     // the owner account (name and password); nil = none
+	Tokens       TokenStore                       // named tokens with roles; nil = none
+	Audit        AuditStore                       // the audit journal of writes and refusals; nil = not kept
+	Logf         func(format string, args ...any) // nil = nothing is logged
+	Version      string
+	Reports      ReportStore // nil = keep the last few in memory (tests, a quick try-out)
+	Observed     Observed    // nil = no playback evidence; reports are forecasts only
+	Media        *Media      // nil = a fixed connection built from Library
+	Connect      Connect     // nil = the connection cannot be changed through the API
+	Settings     SettingsStore
+	Analysis     Analyser             // nil = no file analysis; profile 7 files stay "needs analysis"
+	Fixes        Fixer                // nil = no fixes; the server only reports
+	Plans        *plans.Service       // plans and decisions; nil = none (their endpoints answer 503)
+	Journal      JournalReader        // the placement journal, read-only; nil = its endpoint answers 503
+	PurgeRuns    PurgeRunStore        // retention purge run summaries; nil = not kept, last_run is null
+	Tools        []tools.Status       // the media tools found at start-up, for /health
+	Installation []InstallSetting     // environment settings in force, shown read-only in Settings
+	Adapters     mediaserver.Registry // media-server kinds this build can connect to; nil = not listed
+	Players      PlayersStore         // nil = onboarding records are not kept
+	Devices      DeviceStore          // named devices; nil = none are kept
+	Captures     CaptureStore         // nil = no capture windows; their endpoints answer 503
+	Notifier     *Notifier            // nil = no notifications; their endpoints answer 503
+	Prefs        PrefsStore           // work, placement and forecast settings; nil = kept in memory
+	ForecastEnv  string               // PLAYDOCARR_FORECAST: "on" or "off" fixes the forecast switch; "" = the stored setting decides
+	ForecastGap  time.Duration        // least time between two questions; 0 = DefaultForecastEvery
 	// AllowUntestedServer: fixes run against a media-server version this
 	// release was not tested with (EnvAllowUntestedServer=on).
 	AllowUntestedServer bool
@@ -453,10 +459,11 @@ func (s *Server) routes() (*http.ServeMux, []route) {
 		rt.handle(op.Method+" "+agentPrefix+op.Path, roleAgent, op.handler)
 	}
 	rt.handle("GET /api/v1/health", roleOpen, s.health)
-	rt.handle("GET /api/v1/whoami", roleRead, s.whoami)            // any identified caller: owner, agent or read
-	rt.handle("GET /api/v1/session", roleOpen, s.getSession)       // whether and how the page is signed in
-	rt.handle("POST /api/v1/session", roleOpen, s.createSession)   // sign in: setup code or a token, in the body
-	rt.handle("DELETE /api/v1/session", roleOpen, s.deleteSession) // log out
+	rt.handle("GET /api/v1/whoami", roleRead, s.whoami)                    // any identified caller: owner, agent or read
+	rt.handle("GET /api/v1/session", roleOpen, s.getSession)               // whether and how the page is signed in
+	rt.handle("POST /api/v1/session", roleOpen, s.createSession)           // sign in: account name and password, setup code or a token, in the body; or make the account
+	rt.handle("DELETE /api/v1/session", roleOpen, s.deleteSession)         // log out
+	rt.handle("PUT /api/v1/account/password", roleOwner, s.changePassword) // set the owner account's password
 	rt.handle("GET /api/v1/profiles", roleRead, s.profiles)
 	rt.handle("POST /api/v1/reports", roleOwner, s.createReport)
 	rt.handle("GET /api/v1/reports", roleRead, s.listReports)

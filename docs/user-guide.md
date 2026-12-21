@@ -13,11 +13,16 @@ from any browser.
 
 0. **Sign in.** When the service listens on loopback only (`PLAYDOCARR_LISTEN=127.0.0.1:…`, not the
    container's default `0.0.0.0:8787`) and no `PLAYDOCARR_API_TOKEN` is set, no sign-in is needed.
-   Otherwise every browser, the one on the same computer included, is asked for the **one-time setup code** the service printed to its log at start (for a
-   container: `docker logs`), or a token. There is no "first visitor becomes admin". The code works
-   once, for an hour; signed in with it, make yourself an owner token under *Settings → Agents &
-   access* before you leave. The page keeps a session cookie, never the code or a token; *Log out*
-   ends the session. Ten wrong codes or tokens from one address within ten minutes lock that
+   Otherwise the first visit makes the **owner account**: the page asks for a name and a password
+   (8 characters or more, twice), and you are signed in. It offers this for an hour after the
+   service starts, while no owner account and no `PLAYDOCARR_API_TOKEN` exist; the first person to make the
+   account closes it, so open the page right after you install. Missed the hour? Restart the
+   service. From then on every browser signs in with that name and password; change the password
+   under *Settings → Agents & access* (it signs out every other browser). Forgot it? Restart the
+   service with `PLAYDOCARR_ACCOUNT_SETUP=on`, make the account again, then remove the setting. *Use a
+   setup code or token instead* on the sign-in takes the **one-time setup code** the service prints
+   to its log at start (for a container: `docker logs`) or a token. The page keeps a session cookie,
+   never a password, code or token; *Log out* ends the session. Ten wrong passwords, codes or tokens from one address within ten minutes lock that
    address out of the sign-in for the rest of those ten minutes; the message says how long. If
    *Settings → System* says *The owner token (PLAYDOCARR_API_TOKEN) is short*, give it 24 or more random
    characters; the short one keeps working until you do.

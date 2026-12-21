@@ -278,6 +278,11 @@ var migrations = []string{
 	 DROP TABLE observations;
 	 ALTER TABLE observations_by_subtitle RENAME TO observations;
 	 CREATE INDEX observations_client ON observations(client);`,
+	// The owner account the first-visit set-up makes (accounts.go): one row,
+	// the password only as a PBKDF2-SHA256 key with its salt and work factor.
+	`CREATE TABLE IF NOT EXISTS accounts (
+		name TEXT PRIMARY KEY, role TEXT NOT NULL, salt TEXT NOT NULL, key TEXT NOT NULL,
+		iterations INTEGER NOT NULL, created_at INTEGER NOT NULL, password_at INTEGER NOT NULL);`,
 }
 
 // Open opens (and creates or upgrades) the database at path.

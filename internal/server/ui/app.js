@@ -45,30 +45,76 @@ async function sessionCall(method, body) {
 async function refreshSession() {
   try { const a = await sessionCall('GET'); if (a.ok) signedIn(a.j); } catch (e) {}
 }
-function askSignIn(why) {
-  $('#tokcard').classList.remove('hide');
-  $('#signinmsg').textContent = why || '';
+// askSignIn shows what this server needs: the owner account's set-up while it is open (the first
+// visit), its name and password once it exists, or else the setup code or a token.
+let useToken = false, signInInstead = false;
+async function askSignIn(why) {
+  await refreshSession();
+  const setup = !!(session && session.account_setup_open) && !signInInstead, acct = !!(session && session.account_exists);
+  const tokenMode = useToken || (!setup && !acct);
+  document.body.classList.add('onb');
+  $('#acctcard').classList.toggle('hide', !setup || useToken);
+  $('#tokcard').classList.toggle('hide', setup && !useToken);
+  $('#signinpw').classList.toggle('hide', tokenMode);
+  $('#signintok').classList.toggle('hide', !tokenMode);
+  $('#signinnoacct').classList.toggle('hide', !(tokenMode && !useToken && !acct && !setup));
   $('#signincode').classList.toggle('hide', !(session && session.setup_code_waiting));
-  $('#tok').focus();
+  $('#signinmsg').textContent = setup && !useToken ? '' : (why || '');
+  (setup && !useToken ? $('#acctname') : tokenMode ? $('#tok') : $('#signname')).focus();
   return new Promise(res => signInWaiters.push(res));
 }
-$('#tokcard').onsubmit = async ev => {
-  ev.preventDefault();
-  const secret = $('#tok').value.trim();
-  if (!secret) { $('#signinmsg').textContent = 'Enter the setup code or a token.'; return; }
-  $('#toksave').disabled = true;
-  let a;
-  try { a = await sessionCall('POST', {secret}); } catch (e) { a = {ok: false, j: {message: 'The server does not answer.'}}; }
-  $('#toksave').disabled = false;
-  if (!a.ok) { $('#signinmsg').textContent = a.j.message || ('HTTP ' + a.status); return; }
-  $('#tok').value = ''; $('#signinmsg').textContent = '';
-  signedIn(a.j);
-  $('#tokcard').classList.add('hide');
+$('#usetoken').onclick = ev => { ev.preventDefault(); useToken = true; askSignIn(''); };
+// While the set-up is open (PLAYDOCARR_ACCOUNT_SETUP=on), an owner who already has an account or a token signs in instead.
+$('#signinstead').onclick = ev => { ev.preventDefault(); signInInstead = true; askSignIn(''); };
+// A sign-in answered: the forms go, the waiting calls go on.
+function signInDone(j) {
+  signedIn(j);
+  $('#tokcard').classList.add('hide'); $('#acctcard').classList.add('hide');
+  document.body.classList.toggle('onb', /^#\/setup/.test(location.hash));
   const w = signInWaiters; signInWaiters = []; w.forEach(f => f());
   // The session may carry another role. Before the first draw loadBase asks
   // itself; later, redraw only when the role changed.
-  if (!booted || (a.j.role === S.me.role && a.j.name === S.me.name)) return;
-  S.me = {name: a.j.name, role: a.j.role}; document.body.dataset.role = S.me.role || ''; route();
+  if (!booted || (j.role === S.me.role && j.name === S.me.name)) return;
+  S.me = {name: j.name, role: j.role}; document.body.dataset.role = S.me.role || ''; route();
+}
+async function postSignIn(body, btn, msg) {
+  btn.disabled = true;
+  let a;
+  try { a = await sessionCall('POST', body); } catch (e) { a = {ok: false, j: {message: 'The server does not answer.'}}; }
+  btn.disabled = false;
+  if (!a.ok) { msg.textContent = a.j.message || ('HTTP ' + a.status); return null; }
+  msg.textContent = '';
+  return a.j;
+}
+$('#acctcard').onsubmit = async ev => {
+  ev.preventDefault();
+  const name = $('#acctname').value.trim(), pw = $('#acctpw').value, pw2 = $('#acctpw2').value, msg = $('#acctmsg');
+  if (!name) { msg.textContent = 'Choose a name.'; return; }
+  if ([...pw].length < 8) { msg.textContent = 'The password needs 8 characters or more.'; return; }
+  if (pw !== pw2) { msg.textContent = 'The two passwords differ.'; return; }
+  const j = await postSignIn({name, password: pw, create: true}, $('#acctsave'), msg);
+  if (!j) { if (/closed/.test(msg.textContent)) askSignIn(msg.textContent); return; }
+  $('#acctpw').value = ''; $('#acctpw2').value = '';
+  signInDone(j);
+};
+$('#tokcard').onsubmit = async ev => {
+  ev.preventDefault();
+  const msg = $('#signinmsg');
+  if (!$('#signintok').classList.contains('hide')) {
+    const secret = $('#tok').value.trim();
+    if (!secret) { msg.textContent = 'Enter the setup code or a token.'; return; }
+    const j = await postSignIn({secret}, $('#toksave'), msg);
+    if (!j) return;
+    $('#tok').value = ''; useToken = false;
+    signInDone(j);
+    return;
+  }
+  const name = $('#signname').value.trim(), password = $('#signpw').value;
+  if (!name || !password) { msg.textContent = 'Enter your name and password.'; return; }
+  const j = await postSignIn({name, password}, $('#pwsave'), msg);
+  if (!j) return;
+  $('#signpw').value = '';
+  signInDone(j);
 };
 // Log out reloads only once the server ended the session (or there was none); a token replaced by
 // another tab's sign-in is fetched once and the call repeated, as api() does.
@@ -457,6 +503,8 @@ async function route() {
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   closeMore();
+  // Set-up is a focused flow: one small card per step, no navigation around it.
+  document.body.classList.toggle('onb', name === 'setup');
   drawDeviceSwitch();
   const v = $('#view');
   try { await fn(v, arg); } catch (e) { v.innerHTML = `<div class="card banner bad">${esc(e.message)}</div>`; }
@@ -1004,7 +1052,7 @@ function copiesWord(x) {
 // remembers only that the owner put set-up off ('later') or ended it report-only, so Home stops
 // sending them here.
 const SETUP_KEY = 'dpd_setup';
-const WSTEPS = ['Sign in', 'Media server', 'Your device', 'Forecast', 'What we found', 'Originals', 'Home'];
+const WSTEPS = ['Your account', 'Media server', 'Your device', 'Forecast', 'What we found', 'Originals', 'All set'];
 const deviceStepDone = () => S.devicesKept ? !!device() : deviceChosen();
 // The first visit of the owner to Home, with no media server yet and set-up never put off.
 const firstRunDue = ms => !!S.settings && S.me.role === 'owner' && ms.source === 'none' && ms.editable !== false && !store.get(SETUP_KEY);
@@ -1033,24 +1081,23 @@ const wizardAt = n => { const h = '#/setup?s=' + n; if (location.hash === h) rou
 screens.setup = async v => {
   const gen = routeGen; // a slow step (the media server's device list) must not draw over another screen
   const q = new URLSearchParams(location.hash.split('?')[1] || '');
-  v.innerHTML = `<h1>Set up</h1><div class="card mut">Loading…</div>`;
+  v.innerHTML = `<div class="onb-card mut">Loading…</div>`;
   const st = await wizardState(), first = st.done.findIndex(x => !x), open = first < 0 ? 6 : first;
   // An earlier step may be opened again; a later one only once the steps before it are done.
   const at = q.has('s') ? Math.max(0, Math.min(Math.floor(+q.get('s')) || 0, open)) : open;
-  let h = `<h1>Set up</h1><p class="sub">A few steps, each saved as you go: stop at any point and this server only reports — nothing in your library is changed. Come back from Home to go on.</p>`;
-  // The steps in a row (the sub-navigation's look, wrapping on phones); the current one in bold.
-  h += `<ol class="subnav" aria-label="Set-up steps">` + WSTEPS.map((t, i) => {
-    const label = t + (st.done[i] ? '<span class="sr"> (done)</span>' : '');
-    return `<li${i === at ? ' aria-current="step"' : ''}><span class="dot ${st.done[i] ? 'done' : ''}" aria-hidden="true">${st.done[i] ? '✓' : i + 1}</span>` +
-      (i === at ? `<b>${label}</b>` : i <= open ? `<a href="#/setup?s=${i}">${label}</a>` : `<span class="mut">${label}</span>`) + `</li>`;
-  }).join('') + `</ol>`;
+  // "Step N of 7" and a thin bar over one small card; Back and "Set up later" under it.
+  const pct = Math.round((at + 1) / WSTEPS.length * 100);
+  let h = `<div class="onb-prog" aria-label="Set-up progress"><div class="small mut">Step ${at + 1} of ${WSTEPS.length} · ${esc(WSTEPS[at])}</div>` +
+    `<div class="onb-bar" role="progressbar" aria-valuemin="1" aria-valuemax="${WSTEPS.length}" aria-valuenow="${at + 1}"><i style="width:${pct}%"></i></div></div>`;
   if (S.me.role !== 'owner') {
-    v.innerHTML = h + `<div class="card small">${settingsOff()} Setting up is the owner's: sign in with the setup code from the service's log or an owner token.</div>`;
+    v.innerHTML = h + `<div class="onb-card small">${settingsOff()} Setting up is the owner's: sign in with the owner account, the setup code from the service's log or an owner token.</div>`;
     return;
   }
-  h += `<section class="card" id="wstep" aria-label="${esc(WSTEPS[at])}">${await WIZARD[at](st)}</section>`;
+  h += `<section class="onb-card" id="wstep" aria-label="${esc(WSTEPS[at])}">${await WIZARD[at](st)}</section>`;
   if (gen !== routeGen) return;
-  if (at > 0 && at < 6) h += `<div class="row small"><button id="wlater" class="ghost" type="button">Set up later</button><span class="mut">Home keeps the checklist; until then this server only reports.</span></div>`;
+  h += `<div class="onb-foot small">${at > 1 ? `<a href="#/setup?s=${at - 1}">← Back</a>` : '<span></span>'}` +
+    (at > 0 && at < 6 ? `<button id="wlater" class="ghost small" type="button">Set up later</button>` : '') + `</div>`;
+  if (at > 0 && at < 6) h += `<div class="mut small onb-note">Each step is saved as you go. Stop at any point and this server only reports — nothing in your library is changed.</div>`;
   v.innerHTML = h;
   const later = $('#wlater');
   if (later) later.onclick = () => { if (!store.get(SETUP_KEY)) store.set(SETUP_KEY, 'later'); location.hash = '#/home'; };
@@ -1069,10 +1116,10 @@ function wizSignIn() {
 function wizServer(st) {
   const folders = st.probes.length ? st.probes.map(x => `<code>${esc(x.root)}</code> ${esc(copiesWord(x))}`).join(' · ')
     : 'none are set (<code>PLAYDOCARR_LIBRARY_ROOTS</code>), so this service will report only and fix nothing.';
-  let h = `<h2>Connect your media server</h2><div class="mut small">Its kind, its address and an API key. The pair is tested with one read before anything is saved. Whether the media server sees your files under the same paths as this service is checked after the first report.</div>${serverHTML()}`;
+  let h = `<h2>Connect your media server</h2><div class="mut small">Its kind, its address and an API key — tested with one read before anything is saved.</div>${serverHTML()}`;
   h += `<div class="small">Library folders this service may read: ${folders}</div>`;
   if (st.done[1]) h += `<div class="row" style="margin-top:12px"><a class="btn" href="#/setup">Continue →</a></div>`;
-  h += `<div class="card" style="margin-top:14px"><h3>Tested setups</h3>${setupsHTML()}</div>`;
+  h += `<details class="small" style="margin-top:14px"><summary>Which servers and devices are tested?</summary>${setupsHTML()}</details>`;
   return h;
 }
 // The tested-setups table: one row per catalogue profile, as GET /profiles serves it
@@ -1232,8 +1279,8 @@ function wireWizStop(st) {
   b.onclick = () => {
     $('#wstep').innerHTML = `<h2>Set-up ends here</h2><div class="small">Libraries you have not chosen for only report: nothing in them is changed. A choice you saved stays as it is. Settings → Libraries changes either.</div>
     ${shareQuestionHTML(st)}
-    <div class="row" style="margin-top:12px"><button id="whome">Open Home</button><button id="wback" class="ghost" type="button">Back</button><span id="wmsg" class="mut small" role="status"></span></div>`;
-    const later = $('#wlater'); if (later) later.closest('.row').remove();
+    <div class="row" style="margin-top:12px"><button id="whome">Open the dashboard</button><button id="wback" class="ghost" type="button">Back</button><span id="wmsg" class="mut small" role="status"></span></div>`;
+    const later = $('#wlater'); if (later) later.remove();
     $('#wback').onclick = () => route();
     wireWizExit('report_only');
   };
@@ -1253,7 +1300,7 @@ function wizOriginals(st) {
   return h;
 }
 // The share question, asked once as set-up ends, whichever way it ends; No preselected (decision
-// 2026-12-11-share-results-person-sent). "Open Home" saves the answer, Settings changes it.
+// 2026-12-11-share-results-person-sent). "Open the dashboard" saves the answer, Settings changes it.
 function shareQuestionHTML(st) {
   const yes = !!(st.share || {}).prepare;
   return `<fieldset class="small" id="wshare" style="margin-top:12px"><legend>${esc(SHARE_QUESTION)}</legend>
@@ -1262,11 +1309,11 @@ function shareQuestionHTML(st) {
 }
 // 6) Done: Home and its checklist take over.
 function wizDone(st) {
-  return `<h2>Set-up is done</h2><div class="small">Home keeps a short checklist of what is left, each optional: allow copies (the lossless consent, your fix hours and the space), Radarr, Sonarr and qBittorrent, notifications by Telegram or a webhook, an agent token.</div>
+  return `<h2>You're all set</h2><div class="small">Home keeps a short checklist of what is left, each optional: allow copies (the lossless consent, your fix hours and the space), Radarr, Sonarr and qBittorrent, notifications by Telegram or a webhook, an agent token.</div>
     ${shareQuestionHTML(st)}
-    <div class="row" style="margin-top:12px"><button id="whome">Open Home</button><span id="wmsg" class="mut small" role="status"></span></div>`;
+    <div class="row" style="margin-top:12px"><button id="whome">Open the dashboard</button><span id="wmsg" class="mut small" role="status"></span></div>`;
 }
-// "Open Home" at the end of set-up: the share answer is saved first; how set-up ended ('done' or
+// "Open the dashboard" at the end of set-up: the share answer is saved first; how set-up ended ('done' or
 // 'report_only') is written only after that, so a failed save is shown and asked again, not forgotten.
 function wireWizExit(ended) {
   const b = $('#whome');
@@ -4314,6 +4361,35 @@ function auditHTML(rows) {
       `<td data-l="Action"><code>${esc(e.route || e.method)}</code></td><td data-l="Target">${auditTarget(e) || esc(e.target)}</td><td data-l="Outcome" class="${o[0]}">${esc(o[1])}${e.code ? ' <span class="mut">' + esc(e.code) + '</span>' : ''}</td></tr>`;
   }).join('') + '</table>';
 }
+// The owner account: its password changes here; an owner signed in with a token makes it here.
+function accountCardHTML() {
+  const has = !!(session && session.account_exists);
+  return `<form class="card" id="acctform" autocomplete="on"><h3>Owner account</h3>
+    <div class="mut small">${has ? 'The name and password you sign in with on this page. A new password signs out every other browser signed in with them.'
+      : 'No owner account yet: you signed in with a code or token. Make one to sign in with a name and password.'}</div>
+    <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px">
+      ${has ? '<input id="acurpw" type="password" autocomplete="current-password" aria-label="Current password" placeholder="Current password" style="flex:1;min-width:180px">'
+        : '<input id="acname" type="text" autocomplete="username" aria-label="Name" placeholder="Name" style="flex:1;min-width:160px">'}
+      <input id="acnewpw" type="password" autocomplete="new-password" aria-label="New password" placeholder="New password (8 characters or more)" style="flex:1;min-width:180px">
+      <input id="acnewpw2" type="password" autocomplete="new-password" aria-label="New password again" placeholder="New password again" style="flex:1;min-width:180px">
+      <button id="acsave" type="submit">${has ? 'Change password' : 'Make the account'}</button>
+    </div><div id="acmsg" class="small" role="status"></div></form>`;
+}
+function wireAccountCard() {
+  const f = $('#acctform'); if (!f) return;
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    const msg = $('#acmsg'), pw = $('#acnewpw').value;
+    if ([...pw].length < 8) { msg.textContent = 'The password needs 8 characters or more.'; return; }
+    if (pw !== $('#acnewpw2').value) { msg.textContent = 'The two passwords differ.'; return; }
+    const body = {new_password: pw};
+    if ($('#acurpw')) body.current_password = $('#acurpw').value;
+    if ($('#acname')) { body.name = $('#acname').value.trim(); if (!body.name) { msg.textContent = 'Choose a name.'; return; } }
+    $('#acsave').disabled = true;
+    try { await api('/account/password', {method: 'PUT', json: body}); await refreshSession(); await drawAccess(); $('#acmsg').textContent = 'Saved.'; }
+    catch (e) { msg.textContent = e.message; $('#acsave').disabled = false; }
+  };
+}
 async function drawAccess(secret) {
   const box = $('#access'); if (!box) return;
   if (S.me.role !== 'owner') {
@@ -4325,6 +4401,7 @@ async function drawAccess(secret) {
   try { rows = (await api('/audit?limit=50')).entries || []; } catch (e) { aerr = e.message; }
   try { origins = ((await api('/settings/agents')).settings || {}).mcp_allowed_origins || []; } catch (e) { oerr = e.message; }
   let h = `<div class="mut small">A named token lets an AI agent, a script or another person use this service through its API with one role: <b>read</b> sees everything and changes nothing, <b>agent</b> reaches only the eleven agent tools (it checks the library, proposes plans of fixes and may undo one fix, never a setting), <b>owner</b> may do everything. Whether an agent may <a href="#/settings?a=wkagent" data-jump="wkagent">approve lossy fixes</a> and <a href="#/settings?a=wkagentundo" data-jump="wkagentundo">undo a fix</a> is set above.</div>`;
+  h += accountCardHTML();
   h += `<div class="card"><h3>Tokens</h3>`;
   if (secret) h += `<div class="st need"><span class="sw">Shown once. Store it in your agent's settings now.</span>
     <div class="row" style="margin-top:6px"><input id="tkshow" class="mono" readonly autocomplete="off" value="${esc(secret)}" aria-label="The new token's secret" style="flex:1;min-width:200px"><button id="tkcopy">Copy</button><span id="tkcopymsg" class="mut small" role="status"></span></div>
@@ -4344,6 +4421,7 @@ async function drawAccess(secret) {
     <div class="row savebar">${saveButton('id="mcpsave"', 'Save allowed pages')}<span id="mcpmsg" class="mut small"></span></div>`}</div>`;
   h += `<div class="card"><h3>Recent actions</h3><div class="mut small">The newest 50 changes and refused requests. Settings changes record which fields changed, never their values.</div>${aerr ? `<div class="bad small">${esc(aerr)}</div>` : auditHTML(rows)}</div>`;
   box.innerHTML = h;
+  wireAccountCard();
   const copy = $('#tkcopy');
   if (copy) copy.onclick = async () => {
     const f = $('#tkshow'), m = $('#tkcopymsg'); f.select();

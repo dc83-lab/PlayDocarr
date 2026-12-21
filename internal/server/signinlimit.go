@@ -77,6 +77,28 @@ func (l *signInLimit) blocked(addr string, now time.Time) (bool, time.Duration) 
 	return true, f[0].Add(signInWindow).Sub(now)
 }
 
+// reserve counts one password attempt from addr before it is checked, under
+// the same lock as the check: a password check is slow (PBKDF2), so checking
+// first and recording after would let parallel guesses all pass the limit. A
+// right password then clears the address (succeeded). over is true, and nothing
+// is counted, when addr has used up its failures.
+func (l *signInLimit) reserve(addr string, now time.Time) (over bool, wait time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	f := l.recent(addr, now)
+	if len(f) >= signInMaxFails {
+		return true, f[0].Add(signInWindow).Sub(now)
+	}
+	if l.fails == nil {
+		l.fails = map[string][]time.Time{}
+	}
+	l.fails[addr] = append(f, now)
+	if len(l.fails) > signInAddrCap {
+		l.shrink(now)
+	}
+	return false, 0
+}
+
 // failed records one failed sign-in from addr.
 func (l *signInLimit) failed(addr string, now time.Time) {
 	l.mu.Lock()

@@ -93,9 +93,10 @@ To build the image yourself: `docker build -t playdocarr .` in a checkout, then 
 
 The image runs as an unprivileged user (65532) and listens on `0.0.0.0:8787` inside the
 container. To reach it from other machines, publish the port beyond loopback. Beyond loopback every
-request needs a credential: on the first start without `PLAYDOCARR_API_TOKEN` the service prints a one-time
-**setup code** to its log (`docker logs playdocarr`), and the first visit to the page signs in with it (see
-"Signing in to the web page").
+request needs a credential: on the first start without `PLAYDOCARR_API_TOKEN` the first visit to the page
+makes the owner account (a name and a password) within the hour, and the service prints a one-time
+**setup code** to its log (`docker logs playdocarr`) that signs in once instead (see "Signing in to the web
+page").
 
 If the media server sees the library under another path (`/data/movies` there, `/media/movies`
 here), set `PLAYDOCARR_PATH_MAP=/data=/media`. Several pairs are separated by `;`.
@@ -150,7 +151,8 @@ without a restart. `PLAYDOCARR_FORECAST` is the exception: set, it wins over the
 | Variable | Default | Purpose |
 |---|---|---|
 | `PLAYDOCARR_LISTEN` | `127.0.0.1:8787` (image `0.0.0.0:8787`) | Address of the page and API. |
-| `PLAYDOCARR_API_TOKEN` | — | Owner token for page sign-in and API. Optional: without it, off loopback, the first visit signs in with the setup code from the log. Its holder is an owner; give agents their own named token (below). |
+| `PLAYDOCARR_API_TOKEN` | — | Owner token for page sign-in and API. Optional: without it (and without an owner account), off loopback, the first visit makes the owner account within the hour. Its holder is an owner; give agents their own named token (below). |
+| `PLAYDOCARR_ACCOUNT_SETUP` | `off` | `on` opens the first-visit set-up at this start even though an owner account or token exists: the way back in after a forgotten password. Remove it once the account is made. A value other than `on`/`off` fails the start. |
 | `PLAYDOCARR_DATA_DIR` | `data` (image `/data`) | Database and scratch. Holds the media-server key unencrypted. |
 | `PLAYDOCARR_PROFILES_DIR` | `profiles` (image `/profiles`) | Curated device profiles. |
 | `PLAYDOCARR_MEDIA_SERVER` | `jellyfin` | `jellyfin`, `emby` or `plex`. |
@@ -864,26 +866,36 @@ credential and the page then carries a session cookie (`dpd_session`: HttpOnly, 
 `Secure` when the page is reached over HTTPS, directly or through a proxy that sets
 `X-Forwarded-Proto: https`). The credential is one of:
 
-- the **setup code** — printed once to the service's log at start when the service listens beyond
-  loopback and has no owner credential yet (no `PLAYDOCARR_API_TOKEN`, no live named `owner` token). It
-  looks like `ABCD-EFGH-IJKL-MNOP`, works once, and expires an hour after the start; dashes and
-  letter case do not matter. There is no "first visitor becomes admin": without the code (or a
-  token) the page cannot be used. A used or expired code is gone; restart the service for a new
-  one. Once an owner token exists, no code is printed;
+- the **owner account**'s name and password. The first-visit set-up makes it: at a start beyond
+  loopback with no owner credential yet (no owner account, no `PLAYDOCARR_API_TOKEN`, no live named `owner`
+  token) the page offers, for an hour, to make it. This is "first visitor becomes owner", as in most
+  self-hosted services: open the page right after the start. The first valid request closes the
+  set-up and uses up the setup code; a second visitor gets 409 `setup_closed`. The password (8 to
+  256 characters) is kept only as a salted PBKDF2-SHA256 key (600,000 rounds). The name compares
+  without regard to letter case. A new password (Settings → Agents & access, current password
+  needed) ends every other session of the account. **Forgotten password:** restart with
+  `PLAYDOCARR_ACCOUNT_SETUP=on`; the set-up opens for an hour even though an account or token exists,
+  the new account replaces the old one and ends its sessions; then remove the setting;
+- the **setup code** — printed once to the service's log whenever the set-up opens. It looks like
+  `ABCD-EFGH-IJKL-MNOP`, works once as a sign-in, and expires with the set-up an hour after the
+  start; dashes and letter case do not matter. Used, it closes the set-up without making an
+  account: make one under Settings → Agents & access;
 - `PLAYDOCARR_API_TOKEN`;
 - a named token's secret; the session gets that token's name and role, and ends when the token is
   revoked or expires.
 
-A session ends after 7 days without use or 30 days in all, on **Log out**, and on every restart of
-the service (sessions are kept in memory only). Every request that changes something under a
+A session ends after 7 days without use or 30 days in all, on **Log out**, on a new password of its
+account, and on every restart of the service (sessions are kept in memory only). Every request that changes something under a
 session carries the session's CSRF token in `X-DPD-CSRF`; the page does this itself. A person who
-signed in with the setup code and has no other owner credential should create a named `owner`
-token (Settings → Agents & access) and keep it, or set `PLAYDOCARR_API_TOKEN`: after a restart, the next
-setup code is printed only while neither exists. The API: `POST /api/v1/session` with
-`{"secret": "…"}` signs in (401 `login_failed`, `setup_code_expired`, `token_revoked`,
-`token_expired`), `GET /api/v1/session` says whether and how the caller is signed in and gives the
+signed in with the setup code and has no other owner credential should make the owner account
+(Settings → Agents & access): after a restart the set-up opens again only while no owner credential
+exists. The API: `POST /api/v1/session` with `{"name": "…", "password": "…"}` or `{"secret": "…"}`
+signs in (401 `login_failed`, `setup_code_expired`, `token_revoked`, `token_expired`); with
+`"create": true` the name and password make the account during the set-up (409 `setup_closed`
+otherwise); `PUT /api/v1/account/password` sets the password; `GET /api/v1/session` says whether and how the caller is signed in and gives the
 page its CSRF token, `DELETE /api/v1/session` logs out. The audit records each sign-in and each
-refused one with the credential's name (`setup-code`, `env` or the token's name), never the secret.
+refused one with the credential's name (the account's name, `setup-code`, `env` or the token's
+name), never the password or secret.
 
 **Sign-in limit.** Ten failed sign-ins or wrong bearer tokens from one client address within ten
 minutes lock that address out of sign-in and of every token-checked request for the rest of those ten

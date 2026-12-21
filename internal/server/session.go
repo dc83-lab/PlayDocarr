@@ -19,8 +19,9 @@ import (
 )
 
 // Session login for the web page (design product-surface-v1 §4 step 0). A
-// person signs in once with a credential — the one-time setup code printed to
-// the log, PLAYDOCARR_API_TOKEN or a named token — and the page then carries an
+// person signs in once with a credential — the owner account's name and
+// password, the one-time setup code printed to the log, PLAYDOCARR_API_TOKEN or a
+// named token — and the page then carries an
 // HttpOnly, SameSite=Strict cookie instead of the token. Every request that
 // changes something under a session must also send the session's CSRF token
 // in X-DPD-CSRF. The token itself never reaches the page's storage or a URL.
@@ -47,7 +48,11 @@ const (
 // token on every request, so a revoked or expired token ends the session.
 type session struct {
 	id        identity // TokenID, Name, Role; never the client label
-	tokenHash string   // the named token it was opened with; "" for the setup code and PLAYDOCARR_API_TOKEN
+	tokenHash string   // the named token it was opened with; "" for the account, the setup code and PLAYDOCARR_API_TOKEN
+	// account is the owner account it was opened with, and accountAt that
+	// account's PasswordAt then: a newer password ends the session.
+	account   string
+	accountAt time.Time
 	csrf      string
 	created   time.Time
 	lastSeen  time.Time
@@ -90,13 +95,28 @@ func (s *Server) localOwner() bool { return s.cfg.Token == "" && !s.cfg.LoginReq
 // to this machine by a loopback name (not a name rebound to 127.0.0.1).
 func (s *Server) localOwnerFor(r *http.Request) bool { return s.localOwner() && loopbackHost(r.Host) }
 
-// IssueSetupCode makes the one-time setup code when the service needs one:
-// it is reachable beyond loopback and has no owner credential yet (no
-// PLAYDOCARR_API_TOKEN, no live owner named token). The caller prints it once to the
-// log; the server keeps only its hash. ok is false when no code is needed.
+// IssueSetupCode opens the first-visit set-up when the service needs one: it
+// is reachable beyond loopback and has no owner credential yet (no owner
+// account, no PLAYDOCARR_API_TOKEN, no live owner named token), or OpenSetup asks for
+// it. For an hour the page then offers to make the owner account, and the
+// code works once as a sign-in too. The caller prints the code once to the
+// log; the server keeps only its hash. ok is false when no set-up is open.
 func (s *Server) IssueSetupCode() (code string, expires time.Time, ok bool, err error) {
-	if !s.cfg.LoginRequired || s.cfg.Token != "" {
+	if s.cfg.OpenSetup {
+		return s.issueSetup()
+	}
+	if !s.cfg.LoginRequired {
 		return "", time.Time{}, false, nil
+	}
+	if s.cfg.Token != "" {
+		return "", time.Time{}, false, nil
+	}
+	if s.cfg.Accounts != nil {
+		if _, exists, err := s.cfg.Accounts.Account(); err != nil {
+			return "", time.Time{}, false, err
+		} else if exists {
+			return "", time.Time{}, false, nil
+		}
 	}
 	if s.cfg.Tokens != nil {
 		all, err := s.cfg.Tokens.Tokens()
@@ -110,6 +130,10 @@ func (s *Server) IssueSetupCode() (code string, expires time.Time, ok bool, err 
 			}
 		}
 	}
+	return s.issueSetup()
+}
+
+func (s *Server) issueSetup() (code string, expires time.Time, ok bool, err error) {
 	b := make([]byte, 10) // 80 bits: 16 characters
 	if _, err := rand.Read(b); err != nil {
 		return "", time.Time{}, false, err
@@ -128,6 +152,22 @@ func (s *Server) setupWaiting() bool {
 	s.sess.mu.Lock()
 	defer s.sess.mu.Unlock()
 	return s.sess.setupHash != "" && s.now().Before(s.sess.setupExpires)
+}
+
+// accountSetupOpen reports whether the page may make the owner account now:
+// the set-up is open and there is an account store.
+func (s *Server) accountSetupOpen() bool { return s.cfg.Accounts != nil && s.setupWaiting() }
+
+// takeSetup closes the set-up for the one caller that finds it open, so two
+// first visitors cannot both make the account.
+func (s *Server) takeSetup() bool {
+	s.sess.mu.Lock()
+	defer s.sess.mu.Unlock()
+	if s.sess.setupHash == "" || !s.now().Before(s.sess.setupExpires) {
+		return false
+	}
+	s.sess.setupHash = ""
+	return true
 }
 
 // useSetupCode consumes the setup code when typed matches it. expired is true
@@ -157,7 +197,8 @@ func sessionCookieOf(r *http.Request) string {
 
 // sessionIdentity resolves the request's session cookie. found is false when
 // none was sent or it names no live session; fail is set when the session's
-// named token can no longer be used (the session is then closed).
+// named token can no longer be used, or its account's password changed
+// (password_changed); the session is then closed.
 func (s *Server) sessionIdentity(r *http.Request) (identity, bool, *authFailure) {
 	v := sessionCookieOf(r)
 	if v == "" {
@@ -204,6 +245,20 @@ func (s *Server) sessionIdentity(r *http.Request) (identity, bool, *authFailure)
 		}
 		_ = s.cfg.Tokens.TouchToken(t.ID, now)
 	}
+	if cur.account != "" {
+		if s.cfg.Accounts == nil {
+			s.dropSession(key)
+			return identity{}, false, nil
+		}
+		a, exists, err := s.cfg.Accounts.Account()
+		if err != nil {
+			return identity{}, true, &authFailure{status: http.StatusInternalServerError, code: "store_error", message: "the account could not be read"}
+		}
+		if !exists || a.Name != cur.account || !a.PasswordAt.Equal(cur.accountAt) {
+			s.dropSession(key)
+			return id, true, &authFailure{status: http.StatusUnauthorized, code: "password_changed", message: "the account's password was changed; sign in again"}
+		}
+	}
 	s.sess.mu.Lock()
 	if ss, ok := s.sess.byHash[key]; ok {
 		ss.lastSeen = now
@@ -222,6 +277,12 @@ func (s *Server) dropSession(key string) {
 // openSession keeps a new session for id and returns its cookie value and
 // CSRF token.
 func (s *Server) openSession(id identity, tokenHash string) (cookie, csrf string) {
+	return s.openSessionFor(id, tokenHash, store.Account{})
+}
+
+// openSessionFor is openSession for a sign-in with the owner account acct
+// (zero for any other credential).
+func (s *Server) openSessionFor(id identity, tokenHash string, acct store.Account) (cookie, csrf string) {
 	cookie, csrf = randomString(32), randomString(32)
 	now := s.now()
 	s.sess.mu.Lock()
@@ -245,7 +306,7 @@ func (s *Server) openSession(id identity, tokenHash string) (cookie, csrf string
 	}
 	s.sess.byHash[hashOf(cookie)] = &session{
 		id:        identity{TokenID: id.TokenID, Name: id.Name, Role: id.Role},
-		tokenHash: tokenHash, csrf: csrf, created: now, lastSeen: now,
+		tokenHash: tokenHash, account: acct.Name, accountAt: acct.PasswordAt, csrf: csrf, created: now, lastSeen: now,
 	}
 	return cookie, csrf
 }
@@ -281,13 +342,30 @@ type sessionView struct {
 	// SetupCodeWaiting is true while the setup code printed to the log can
 	// still be used.
 	SetupCodeWaiting bool `json:"setup_code_waiting"`
+	// AccountSetupOpen is true while the page may make the owner account
+	// (the first-visit set-up, an hour after the start).
+	AccountSetupOpen bool `json:"account_setup_open"`
+	// AccountExists is true once the owner account was made: the page then
+	// asks for its name and password.
+	AccountExists bool `json:"account_exists"`
+}
+
+// accountExists reports whether the owner account was made; a store error
+// counts as no.
+func (s *Server) accountExists() bool {
+	if s.cfg.Accounts == nil {
+		return false
+	}
+	_, ok, err := s.cfg.Accounts.Account()
+	return err == nil && ok
 }
 
 // getSession says whether and how the caller is signed in; for a session it
 // hands the page its CSRF token (the cookie itself is out of the page's reach).
 func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
 	id := callerOf(r)
-	v := sessionView{LoginRequired: !s.localOwnerFor(r), SetupCodeWaiting: s.setupWaiting()}
+	v := sessionView{LoginRequired: !s.localOwnerFor(r), SetupCodeWaiting: s.setupWaiting(),
+		AccountSetupOpen: s.accountSetupOpen(), AccountExists: s.accountExists()}
 	if id.Role != "" {
 		v.SignedIn, v.Name, v.Role = true, id.Name, id.Role
 		switch {
@@ -315,8 +393,9 @@ func earliest(a, b time.Time) time.Time {
 	return b
 }
 
-// createSession signs a person in with the setup code, PLAYDOCARR_API_TOKEN or a
-// named token, and sets the session cookie. The credential is read from the
+// createSession signs a person in with the owner account's name and password,
+// the setup code, PLAYDOCARR_API_TOKEN or a named token, and sets the session
+// cookie; with create it makes the owner account during the set-up. The credential is read from the
 // body only, never from a URL.
 func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	addr := clientAddr(r)
@@ -328,15 +407,47 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Secret string `json:"secret"`
+		Secret   string `json:"secret"`
+		Name     string `json:"name"`
+		Password string `json:"password"`
+		Create   bool   `json:"create"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, loginBodyMax)).Decode(&req); err != nil || strings.TrimSpace(req.Secret) == "" {
-		writeErr(w, 400, "bad_request", "body must be JSON with secret: the setup code from the log or an access token")
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, loginBodyMax)).Decode(&req); err != nil ||
+		(strings.TrimSpace(req.Secret) == "" && (strings.TrimSpace(req.Name) == "" || req.Password == "")) {
+		writeErr(w, 400, "bad_request", "body must be JSON with name and password, or secret: the setup code from the log or an access token")
+		return
+	}
+	if req.Create {
+		s.createAccount(w, r, strings.TrimSpace(req.Name), req.Password)
+		return
+	}
+	var id identity
+	var tokenHash string
+	var acct store.Account
+	if strings.TrimSpace(req.Secret) == "" {
+		// Counted before the slow check, so parallel guesses meet the limit too.
+		if over, wait := s.signIns.reserve(addr, s.now()); over {
+			tooMany(w, wait)
+			return
+		}
+		if s.cfg.Accounts != nil {
+			a, found, err := s.cfg.Accounts.CheckAccount(req.Name, req.Password)
+			if err != nil {
+				writeErr(w, 500, "store_error", "the account could not be read")
+				return
+			}
+			if found {
+				id, acct = identity{Name: a.Name, Role: roleOwner}, a
+			}
+		}
+		if id.Role == "" {
+			writeErr(w, 401, "login_failed", "wrong name or password")
+			return
+		}
+		s.finishSignIn(w, r, addr, id, "", acct)
 		return
 	}
 	secret := strings.TrimSpace(req.Secret)
-	var id identity
-	var tokenHash string
 	ok, expired := s.useSetupCode(secret)
 	switch {
 	case ok:
@@ -380,6 +491,12 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 401, "login_failed", "that is neither the setup code nor a valid access token")
 		return
 	}
+	s.finishSignIn(w, r, addr, id, tokenHash, acct)
+}
+
+// finishSignIn opens the session for a caller whose credential was accepted
+// and answers 201 with its CSRF token.
+func (s *Server) finishSignIn(w http.ResponseWriter, r *http.Request, addr string, id identity, tokenHash string, acct store.Account) {
 	// Only an owner's sign-in clears the address: a read-token holder must
 	// not reset the count between guesses (an owner credential already
 	// holds everything a guess could win).
@@ -387,13 +504,113 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		s.signIns.succeeded(addr)
 	}
 	auditActor(w, id)
-	cookie, csrf := s.openSession(id, tokenHash)
+	cookie, csrf := s.openSessionFor(id, tokenHash, acct)
 	setSessionCookie(w, r, cookie, int(sessionMax/time.Second))
 	w.Header().Set("Cache-Control", "no-store")
 	now := s.now()
 	writeJSON(w, 201, sessionView{SignedIn: true, Name: id.Name, Role: id.Role, Via: "session", CSRFToken: csrf,
 		ExpiresAt: earliest(now.Add(sessionIdle), now.Add(sessionMax)), LoginRequired: !s.localOwnerFor(r),
-		SetupCodeWaiting: s.setupWaiting()})
+		SetupCodeWaiting: s.setupWaiting(), AccountSetupOpen: s.accountSetupOpen(), AccountExists: s.accountExists()})
+}
+
+// createAccount makes the owner account in the first-visit set-up and signs
+// its maker in. The set-up is open for an hour after a start with no owner
+// credential (or with OpenSetup); the first valid request closes it.
+func (s *Server) createAccount(w http.ResponseWriter, r *http.Request, name, password string) {
+	if s.cfg.Accounts == nil {
+		writeErr(w, 409, "setup_closed", "this service keeps no accounts")
+		return
+	}
+	if !store.ValidAccountName(name) {
+		writeFieldErr(w, store.ErrAccountName.Error(), "name")
+		return
+	}
+	if !store.ValidAccountPassword(password) {
+		writeFieldErr(w, store.ErrAccountPassword.Error(), "password")
+		return
+	}
+	if !s.takeSetup() {
+		writeErr(w, 409, "setup_closed", "the set-up is closed: an account was already made, or the hour after the start is over. "+
+			"Sign in, or restart the service with PLAYDOCARR_ACCOUNT_SETUP=on to make the account again")
+		return
+	}
+	a, err := s.cfg.Accounts.SetAccount(name, password, s.now())
+	if err != nil {
+		// The set-up stays closed: restarting reopens it while no account exists.
+		writeErr(w, 500, "store_error", "the account could not be saved")
+		return
+	}
+	s.logf("owner account %q made in the first-visit set-up", a.Name)
+	s.finishSignIn(w, r, clientAddr(r), identity{Name: a.Name, Role: roleOwner}, "", a)
+}
+
+// changePassword sets the owner account's password, or makes the account
+// when none exists yet (an owner signed in with a token). With an account the
+// current password must be sent. Every other session of the account ends;
+// the caller's own stays.
+func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Accounts == nil {
+		writeErr(w, 404, "not_found", "this service keeps no accounts")
+		return
+	}
+	var req struct {
+		Name            string `json:"name"`
+		CurrentPassword string `json:"current_password"`
+		NewPassword     string `json:"new_password"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, loginBodyMax)).Decode(&req); err != nil {
+		writeErr(w, 400, "bad_request", "body must be JSON with new_password, and current_password once an account exists")
+		return
+	}
+	cur, exists, err := s.cfg.Accounts.Account()
+	if err != nil {
+		writeErr(w, 500, "store_error", "the account could not be read")
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		name = cur.Name
+	}
+	if !store.ValidAccountName(name) {
+		writeFieldErr(w, store.ErrAccountName.Error(), "name")
+		return
+	}
+	if !store.ValidAccountPassword(req.NewPassword) {
+		writeFieldErr(w, store.ErrAccountPassword.Error(), "new_password")
+		return
+	}
+	if exists {
+		// A session reaches here without the bearer check, so the limit is
+		// applied here, counted before the slow check like a sign-in.
+		addr := clientAddr(r)
+		if over, wait := s.signIns.reserve(addr, s.now()); over {
+			tooMany(w, wait)
+			return
+		}
+		if _, ok, err := s.cfg.Accounts.CheckAccount(cur.Name, req.CurrentPassword); err != nil {
+			writeErr(w, 500, "store_error", "the account could not be read")
+			return
+		} else if !ok {
+			writeFieldErr(w, "the current password is wrong", "current_password")
+			return
+		}
+		s.signIns.succeeded(addr)
+	}
+	a, err := s.cfg.Accounts.SetAccount(name, req.NewPassword, s.now())
+	if err != nil {
+		writeErr(w, 500, "store_error", "the account could not be saved")
+		return
+	}
+	// The caller's own session moves to the new password; the others end at
+	// their next request.
+	if id := callerOf(r); id.session {
+		s.sess.mu.Lock()
+		if ss, ok := s.sess.byHash[id.sessionKey]; ok && ss.account != "" {
+			ss.account, ss.accountAt, ss.id.Name = a.Name, a.PasswordAt, a.Name
+		}
+		s.sess.mu.Unlock()
+	}
+	writeJSON(w, 200, map[string]any{"name": a.Name, "password_at": a.PasswordAt})
 }
 
 // deleteSession signs the page out: the session ends on the server and the
@@ -405,4 +622,17 @@ func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
 	setSessionCookie(w, r, "", -1)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, 200, map[string]bool{"signed_out": true})
+}
+
+// writeFieldErr answers 400 invalid_account naming the one field at fault.
+func writeFieldErr(w http.ResponseWriter, msg, field string) {
+	writeJSON(w, 400, map[string]any{"error": "invalid_account", "message": msg, "fields": []string{field}})
+}
+
+// tooMany answers 429 too_many_attempts with Retry-After, audited once per window.
+func tooMany(w http.ResponseWriter, wait time.Duration) {
+	auditLimited(w)
+	w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds(wait)))
+	writeErr(w, http.StatusTooManyRequests, "too_many_attempts",
+		fmt.Sprintf("too many failed sign-ins from this address; try again in %s", waitWords(wait)))
 }

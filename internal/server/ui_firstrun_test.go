@@ -146,7 +146,7 @@ func TestUIFirstRunWizard(t *testing.T) {
 	defer s.Close()
 	js := get(t, s.URL, "/app.js")
 	mustContain(t, "app.js", js,
-		"const WSTEPS = ['Sign in', 'Media server', 'Your device', 'Forecast', 'What we found', 'Originals', 'Home'];",
+		"const WSTEPS = ['Your account', 'Media server', 'Your device', 'Forecast', 'What we found', 'Originals', 'All set'];",
 		// Only the owner's very first visit, with no media server and set-up never put off, starts here.
 		"const firstRunDue = ms => !!S.settings && S.me.role === 'owner' && ms.source === 'none' && ms.editable !== false && !store.get(SETUP_KEY);",
 		"if (firstRunDue(ms)) { history.replaceState(history.state, '', '#/setup'); return route(); }",
@@ -215,7 +215,7 @@ func TestUIFirstRunTestedSetups(t *testing.T) {
 		"S.setups = p.value.setups || [];",
 		"const SETUPS_WORDS = 'A row tested on one device is a forecast for yours until playback there confirms it.';")
 	step := slice(t, js, "function wizServer(st) {", "\n}\n")
-	mustContain(t, "wizServer", step, "<h3>Tested setups</h3>${setupsHTML()}")
+	mustContain(t, "wizServer", step, "<summary>Which servers and devices are tested?</summary>${setupsHTML()}")
 	tbl := slice(t, js, "function setupsHTML() {", "\n}\n")
 	mustContain(t, "setupsHTML", tbl,
 		"const rows = S.setups || [];",

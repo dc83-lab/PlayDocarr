@@ -39,9 +39,9 @@ func TestUIFirstRunShareQuestion(t *testing.T) {
 		"<legend>${esc(SHARE_QUESTION)}</legend>",
 		`<input type="radio" name="wshare" value="yes" ${yes ? 'checked' : ''}> Yes</label>`,
 		`<input type="radio" name="wshare" value="no" ${yes ? '' : 'checked'}> No</label>`)
-	mustContain(t, "wizDone", slice(t, js, "function wizDone(st) {", "\n}\n"), "${shareQuestionHTML(st)}", `<button id="whome">Open Home</button>`)
+	mustContain(t, "wizDone", slice(t, js, "function wizDone(st) {", "\n}\n"), "${shareQuestionHTML(st)}", `<button id="whome">Open the dashboard</button>`)
 	stop := slice(t, js, "function wireWizStop(st) {", "\n}\n")
-	mustContain(t, "wireWizStop", stop, "${shareQuestionHTML(st)}", `<button id="whome">Open Home</button>`, "wireWizExit('report_only');")
+	mustContain(t, "wireWizStop", stop, "${shareQuestionHTML(st)}", `<button id="whome">Open the dashboard</button>`, "wireWizExit('report_only');")
 	if strings.Contains(stop, "SETUP_KEY") || strings.Contains(stop, "location.hash") {
 		t.Error("a report-only exit leaves set-up without saving the share answer")
 	}

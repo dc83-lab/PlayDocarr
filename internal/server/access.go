@@ -23,6 +23,13 @@ type TokenStore interface {
 	RevokeToken(id string, at time.Time) error
 }
 
+// AccountStore keeps the owner account the first-visit set-up makes.
+type AccountStore interface {
+	Account() (store.Account, bool, error)
+	SetAccount(name, password string, at time.Time) (store.Account, error)
+	CheckAccount(name, password string) (store.Account, bool, error)
+}
+
 // Roles, ordered read < agent < owner. roleOpen is a route no caller has to
 // identify for (health and the /session sign-in routes). An agent token is
 // not a read token with more: it reaches only the agent namespace

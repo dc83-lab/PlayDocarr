@@ -128,9 +128,9 @@ even then no copy is made until you allow it on the page. The one write before t
 the service creates and removes a small hidden test folder (`.dpd-probe-…`) in each library root, to
 learn what the filesystem allows ([operator guide](docs/operator-guide.md)).
 
-**First visit.** Open http://127.0.0.1:8787. The page asks for a sign-in: the service printed a
-one-time **setup code** to its log at start — `docker logs playdocarr` shows it. It works once, within
-the hour; once in, make yourself an owner token under *Settings → Agents & access*. Then the
+**First visit.** Open http://127.0.0.1:8787 within an hour of the first start. The page asks you to
+make the **owner account**: a name and a password you sign in with from then on, on any device. (Late?
+Restart the container and the offer is back while no account exists.) Then the
 set-up walks you through: connect your media server (its address and an API key; the page says
 where your server keeps the key and tests it before saving), name the device you watch on, check
 your library (one read, nothing changed), and for each library choose what happens to the
