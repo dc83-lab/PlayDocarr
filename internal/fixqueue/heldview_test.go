@@ -55,8 +55,7 @@ func TestPurgePlanExplainsAHeldOriginal(t *testing.T) {
 }
 
 // An unanswered "something was wrong" about the kind, or a regression
-// question, is told too while the switch keeps every held original: the list
-// never says such an original would be eligible.
+// question, holds the original: the list never says it is eligible.
 func TestPurgePlanTellsAnOpenQuestionOfAHeldOriginal(t *testing.T) {
 	r, j, _ := purgeRig(t)
 	withHeldReads(t, purge.HeldRead{Visible: purge.VisibleCopy, Links: 1})
@@ -64,7 +63,7 @@ func TestPurgePlanTellsAnOpenQuestionOfAHeldOriginal(t *testing.T) {
 	r.w.cfg.KindsConfirmed = func(Record) (bool, string) { return true, "" }
 	r.w.cfg.CopySeenDirect = func([]Record) (map[string]bool, error) { return map[string]bool{rec.ID: true}, nil }
 	p := withProblems(r)
-	if c := heldItem(t, r.w, held); c.Reason != purge.HeldPurgeOff || !heldCheck(t, c, purge.RuleComplaint).OK {
+	if c := heldItem(t, r.w, held); c.State != purge.Eligible || !heldCheck(t, c, purge.RuleComplaint).OK {
 		t.Fatalf("nothing open: %+v", c)
 	}
 	p.set(rec.ID)
@@ -72,7 +71,7 @@ func TestPurgePlanTellsAnOpenQuestionOfAHeldOriginal(t *testing.T) {
 	if k := heldCheck(t, c, purge.RuleComplaint); k.OK || !strings.Contains(k.Why, ProblemOpenReason) {
 		t.Errorf("the open question: %+v", k)
 	}
-	if c.State != purge.Kept || c.Reason != ProblemOpenReason {
+	if c.State == purge.Eligible || c.Reason != ProblemOpenReason {
 		t.Errorf("the reason: %+v", c)
 	}
 }

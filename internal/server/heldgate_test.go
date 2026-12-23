@@ -93,7 +93,7 @@ func TestGateAnUntestedCopyIsRecordedOnlyByAQualifyingSighting(t *testing.T) {
 			t.Fatalf("%s: the fix changed:\n%+v\nwas\n%+v", when, got, rec)
 		}
 		c, rules := h.heldRules(t, rec)
-		if c.State != purge.Kept || c.Reason == purge.HeldPurgeOff || rules[purge.RuleOwnSighting] || !rules[purge.RuleKinds] || rules[purge.RuleSwitch] {
+		if c.State != purge.Waiting || rules[purge.RuleOwnSighting] || !rules[purge.RuleKinds] || !rules[purge.RuleSwitch] {
 			t.Fatalf("%s: %s %q, rules %v", when, c.State, c.Reason, rules)
 		}
 	}
@@ -111,7 +111,7 @@ func TestGateAnUntestedCopyIsRecordedOnlyByAQualifyingSighting(t *testing.T) {
 		!got.SeenDirect.ListedAt.Equal(ex.Add(2*time.Hour)) {
 		t.Fatalf("the sighting: %+v", got.SeenDirect)
 	}
-	if c, rules := h.heldRules(t, rec); c.State != purge.Kept || !rules[purge.RuleOwnSighting] || !rules[purge.RuleKinds] || rules[purge.RuleSwitch] {
+	if c, rules := h.heldRules(t, rec); !rules[purge.RuleOwnSighting] || !rules[purge.RuleKinds] || !rules[purge.RuleSwitch] {
 		t.Errorf("after the sighting: %s %q, rules %v", c.State, c.Reason, rules)
 	}
 	got.SeenDirect = nil

@@ -42,9 +42,20 @@ func (s *Server) RescanAfter(ctx context.Context, ask fixqueue.RescanAsk) *fixqu
 		s.logf("rescan: the *arr lists are not read yet, so no rescan was asked for %s", ask.Path)
 		return nil
 	}
-	e, ok := ix.Lookup(ask.Path)
-	if !ok && ask.FormerCopy != "" { // an undo: the *arr may know the item by the copy it took
-		e, ok = ix.Lookup(ask.FormerCopy)
+	find := func() (arr.Entry, bool) {
+		e, ok := ix.Lookup(ask.Path)
+		if !ok && ask.FormerCopy != "" { // an undo: the *arr may know the item by the copy it took
+			e, ok = ix.Lookup(ask.FormerCopy)
+		}
+		return e, ok
+	}
+	e, ok := find()
+	if !ok { // the one that manages it may be the one with no list yet: "no *arr manages it" needs every list
+		if unread := s.unreadArr(conns.Arr); len(unread) > 0 {
+			s.readArrPicked(ctx, rescanFirstReadWait, unread)
+			ix = s.ArrIndex()
+			e, ok = find()
+		}
 	}
 	if !ok {
 		return nil

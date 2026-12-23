@@ -10,10 +10,12 @@ package fixqueue
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -31,10 +33,14 @@ const acceptCopy = "the verified copy of the film"
 // identity and the full hash its verification read.
 func acceptRun(ctx context.Context, j fix.Job) (fix.Result, error) {
 	res := fix.Result{Report: verify.Report{Checks: []verify.Check{{Name: "base_layer", OK: true}}}}
-	if !j.Replace || j.Member == nil {
+	if j.Member == nil {
 		return res, errors.New("the job does not run on the pool's disk")
 	}
-	partial, err := fix.PartialPath(j.Original, j.ID)
+	final := j.Original
+	if !j.Replace {
+		final = filepath.Join(filepath.Dir(j.Original), "A - direct play.mkv")
+	}
+	partial, err := fix.PartialPath(final, j.ID)
 	if err != nil {
 		return res, err
 	}
@@ -57,13 +63,23 @@ func acceptRun(ctx context.Context, j fix.Job) (fix.Result, error) {
 	if verified.FullHash, err = fsops.HashOwned(ctx, partial, verified); err != nil {
 		return res, err
 	}
-	if err := j.BeforePublish(fix.Candidate{Sibling: j.Original, Partial: partial, Report: res.Report}); err != nil {
+	c := fix.Candidate{Sibling: final, Partial: partial, Report: res.Report}
+	if j.HashOriginal {
+		id, err := fsops.Identify(j.Original)
+		if err != nil {
+			return res, err
+		}
+		if c.OriginalHash, err = fsops.HashOwned(ctx, j.Original, id); err != nil {
+			return res, err
+		}
+	}
+	if err := j.BeforePublish(c); err != nil {
 		return res, err
 	}
-	if _, err := j.Publish(j.ID, partial, j.Original, verified); err != nil {
+	if _, err := j.Publish(j.ID, partial, final, verified); err != nil {
 		return res, err
 	}
-	res.Sibling, res.Replaced = j.Original, true
+	res.Sibling, res.Replaced = final, j.Replace
 	return res, nil
 }
 
@@ -97,7 +113,7 @@ func acceptMemberRig(t *testing.T) (r *rig, j *memJournal, libs []string) {
 		t.Fatalf("the pool does not qualify: %v %+v", err, caps.Member)
 	}
 	r.root, r.caps, r.run, r.identify = root, caps, acceptRun, fsops.Identify
-	r.swapper = &swap.Swapper{Journal: j}
+	r.swapper = &swap.Swapper{Journal: j, Audit: func(swap.RebindNote) error { return nil }}
 	r.ps.MemberDiskReplace = true
 	return r, j, libs
 }
@@ -160,6 +176,8 @@ func TestAcceptanceMember(t *testing.T) {
 			t.Fatalf("journal %+v (%v)", done, err)
 		}
 	})
+	t.Run("seeding-beside-then-replaced-on-its-disk", func(t *testing.T) { acceptLaterReplace(t, rel, false) })
+	t.Run("seeding-beside-then-renumbered-and-replaced", func(t *testing.T) { acceptLaterReplace(t, rel, true) })
 	t.Run("on-two-disks-is-refused-untouched", func(t *testing.T) {
 		r, j, libs := acceptMemberRig(t)
 		r.start()
@@ -186,4 +204,100 @@ func TestAcceptanceMember(t *testing.T) {
 			t.Fatalf("something ran: %d jobs, journal %+v", r.jobCount(), recs)
 		}
 	})
+}
+
+// acceptLaterReplace: the copy waits beside a seeding film and replaces it once
+// the torrent is gone; renumbered gives both files other numbers meanwhile.
+func acceptLaterReplace(t *testing.T, rel string, renumbered bool) {
+	r, j, libs := acceptMemberRig(t)
+	r.ps.Preset = placement.WaitOneLink
+	r.memberLinks = fsops.MemberLinks
+	r.start()
+	film := r.film("A", 10)
+	lib, _ := diskWith(t, libs, rel)
+	seed := filepath.Join(lib, "torrent.mkv")
+	if err := os.Link(filepath.Join(lib, rel), seed); err != nil {
+		t.Fatal(err)
+	}
+	if res := r.enqueue(film); res.Queued != 1 {
+		t.Fatalf("%+v", res)
+	}
+	id := r.mustOneID()
+	rec := r.settled(id)
+	if rec.State != StateDone || rec.LaterReplace == nil || rec.Result.Replaced || filepath.Dir(rec.Result.Sibling) != filepath.Dir(film.ServerPath) {
+		t.Fatalf("%+v result %+v", rec, rec.Result)
+	}
+	copyAt := filepath.Join(lib, "A", filepath.Base(rec.Result.Sibling))
+	if at, err := fsops.Identify(copyAt); err != nil || at.Links != 1 || readFile(t, copyAt) != acceptCopy {
+		t.Fatalf("the copy is not alone on the film's disk: %+v (%v)", at, err)
+	}
+	if _, err := r.w.Confirm(id); err != nil {
+		t.Fatal(err)
+	}
+	turn := func() []string {
+		r.clk.Advance(placement.LinkScanEvery)
+		return r.w.laterReplaceTurn(context.Background())
+	}
+	if got := turn(); got != nil {
+		t.Fatalf("replaced while it seeds: %v", got)
+	}
+	if err := os.Remove(seed); err != nil {
+		t.Fatal(err)
+	}
+	if renumbered { // what a reboot can do to a pool's disk: other numbers, the same files
+		reinode(t, filepath.Join(lib, rel))
+		reinode(t, copyAt)
+		time.Sleep(2 * time.Second) // the pool's attribute cache
+	}
+	for i := 0; i < 5 && !r.state(id).Result.Replaced; i++ { // the pool may show the old count from its cache once
+		turn()
+		time.Sleep(time.Second)
+	}
+	rec = r.state(id)
+	if !rec.Result.Replaced || rec.Result.Sibling != film.ServerPath || rec.LaterReplace != nil {
+		t.Fatalf("result %+v later %+v", rec.Result, rec.LaterReplace)
+	}
+	if later, _, _ := j.Job(swap.LaterReplaceJob(rec.JobID())); (later.Renumbered != nil) != renumbered {
+		t.Fatalf("proven by a whole read: %v, want %v", later.Renumbered != nil, renumbered)
+	}
+	held := filepath.Join(lib, "A", filepath.Base(rec.Result.HeldOriginal))
+	if readFile(t, filepath.Join(lib, rel)) != acceptCopy || readFile(t, held) != string(make([]byte, 10)) {
+		t.Fatal("the files are not where a replace puts them")
+	}
+	done, ok, err := j.Job(swap.LaterReplaceJob(rec.JobID()))
+	if err != nil || !ok || done.State != swap.StateDone || done.Member == nil {
+		t.Fatalf("journal %+v (%v)", done, err)
+	}
+}
+
+// reinode gives the file at p another inode and changes nothing else.
+func reinode(t *testing.T, p string) {
+	t.Helper()
+	was, err := fsops.Identify(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := filepath.Join(filepath.Dir(p), ".reinode")
+	if err := os.WriteFile(tmp, []byte(readFile(t, p)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if was.Token != "" {
+		raw, err := hex.DecodeString(was.Token)
+		if err == nil {
+			err = syscall.Setxattr(tmp, fsops.TokenAttr, raw, 0)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(os.Chtimes(tmp, fi.ModTime(), fi.ModTime()), os.Rename(tmp, p)); err != nil {
+		t.Fatal(err)
+	}
+	if now, err := fsops.Identify(p); err != nil || now.Same(was) {
+		t.Fatalf("not renumbered: %v", err)
+	}
 }

@@ -56,6 +56,11 @@ main{max-width:1180px;margin:0 auto;padding:24px 16px 72px}
 .card{border-top:1px solid var(--hairline);padding:16px 0;margin:8px 0}
 .card.inner{background:var(--well);border:0;border-radius:4px;margin:8px 0;padding:10px 12px}
 .banner{border-top:0;border-left:3px solid var(--accent);background:var(--surface);padding:12px 16px;border-radius:0 4px 4px 0}
+.connrow{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline;margin:2px 0}
+.connover{display:flex;gap:6px 18px;flex-wrap:wrap;list-style:none;padding:0;margin:4px 0 12px}
+.connform{margin-top:8px}.connform>summary{cursor:pointer;color:var(--accent);text-decoration:underline;font-size:.875rem}
+#s-arr h3{margin-top:20px}
+.banner.warn{border-left-color:var(--accent)}
 .banner.bad{border-left-color:var(--failed)}.banner.ok{border-left-color:var(--ok)}
 .probe{background:var(--well);border-radius:4px;padding:10px 12px;margin:8px 0}
 .probe>div{margin:2px 0}
@@ -191,6 +196,9 @@ ul.plain{padding-left:18px;margin:6px 0}
 .tbl th{color:var(--text-2);font-weight:600;border-top:0}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:0 24px}
 .home{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,18rem);gap:0 40px}
+.maincard{background:var(--surface);border-left:3px solid var(--accent);border-radius:0 4px 4px 0;padding:16px 20px;margin:16px 0 8px;max-width:720px}.maincard h2{margin:0 0 6px}.maincard h3,.onb-card h3{margin:14px 0 4px}.fflist li{margin:6px 0}
+/* The step's own heading names the question; the fieldset repeats it for a screen reader only. */
+#wstep .orig>legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}#wstep .orig .row>label{text-align:left}#wstep .orig .row input[type=number]{display:inline-block}
 .home>aside{border-left:1px solid var(--hairline);padding-left:24px}
 @media (max-width:900px){.home{grid-template-columns:minmax(0,1fr)}.home>aside{border:0;padding:0}}
 .hide{display:none!important}

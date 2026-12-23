@@ -11,21 +11,19 @@ import (
 	"github.com/dc83-lab/playdocarr/internal/placement"
 )
 
-// The release build refuses replace by every route the fix queue has, with
-// the gate as shipped (placement.ReplaceGateOpen false, no test hook): a
+// With the gate shut, the way back a release has, the fix queue refuses
+// replace by every route it has: a
 // library whose stored setting is a replace preset gets no fix queued —
 // lossless, lossy-approved, plan-held or untested alike; the publisher that
 // would exchange a copy into the original's name refuses; the copies that
 // wait to replace later are never scanned; originals cannot be listed for
 // deletion or deleted; a lossy approval says nothing about deleting the
 // original. Nothing reaches the swapper.
-func TestReleaseBuildRefusesReplaceByEveryRoute(t *testing.T) {
-	if placement.ReplaceGateOpen {
-		t.Fatal("the replace gate is open in shipped code: replace stays disabled until the A/A′/B acceptance test passes in CI")
+func TestAShutGateRefusesReplaceByEveryRoute(t *testing.T) {
+	if replaceGateShutForTests || !replaceOpen() {
+		t.Fatal("a test hook is left set, or the gate is not open in shipped code")
 	}
-	if replaceGateForTests || replaceOpen() {
-		t.Fatal("the test hook is left open")
-	}
+	shutGate(t)
 	for _, p := range []placement.Preset{placement.ReplaceKeep, placement.WaitOneLink} {
 		t.Run(string(p), func(t *testing.T) {
 			r, _, sw := replaceRig(t, p)

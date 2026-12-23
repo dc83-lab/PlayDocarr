@@ -303,8 +303,9 @@ const ActionHDR10PlusToHDR10 = "hdr10plus_to_hdr10"
 
 // ExplainHDR10PlusToHDR10 is what that fix does and does not do.
 const ExplainHDR10PlusToHDR10 = "Removing the HDR10+ dynamic metadata leaves HDR10, which this device plays directly. " +
-	"A copy is written beside the original with the picture unchanged, bit for bit: only the HDR10+ dynamic metadata is dropped, " +
-	"the HDR10 static metadata stays, and the original is not touched. File analysis first confirms the file carries HDR10+ metadata."
+	"A new copy is written with the picture unchanged, bit for bit: only the HDR10+ dynamic metadata is dropped, and " +
+	"the HDR10 static metadata stays. The original stays beside the copy or, in a library where you chose to replace originals, " +
+	"is kept hidden for undo and may be deleted later. File analysis first confirms the file carries HDR10+ metadata."
 
 // FindingContainer: the file's container is one the profile does not list.
 const FindingContainer = "container"

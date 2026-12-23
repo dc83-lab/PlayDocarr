@@ -60,8 +60,9 @@ const usage = `playdocarr — finds the files your media server has to transcode
   playdocarr subtitle pick SOURCE_ID TRACK | clear SOURCE_ID  which subtitle track you turn on in a film
                                 whose report asks it, so that the SRT sidecar is made from that one
                                 (owner; playdocarr report lists the tracks)
-  playdocarr fix --report ID | --source ID,…  queue lossless fixes: a verified copy next to each original
-                                     (needs the lossless consent and a side-by-side library)
+  playdocarr fix --report ID | --source ID,…  queue lossless fixes: a verified copy next to each original, or in
+                                     its place in a library that replaces originals (needs the
+                                     lossless consent and a library that is not report only)
   playdocarr fix --source ID --approve-lossy [--note TEXT]  also approve the loss for named files whose
                                      fix is lossy (owner; never a whole report)
   playdocarr fix preview SOURCE_ID  before a fix: the copy's name and which version plays by default
@@ -72,7 +73,7 @@ const usage = `playdocarr — finds the files your media server has to transcode
                                 the symptoms)
   playdocarr fix undo FIX_ID    undo one finished fix: its copy is hidden from the library at once
                                 and deleted by a retention purge a person starts after the retention
-                                days; the original stays, with its own name
+                                days; the original stays, and gets its name back where the copy had taken it
   playdocarr fixes [--json]     fix queue, outcomes and why the worker waits or is off
   playdocarr fixes dismiss-complaint FIX_ID COMPLAINT_ID [--note TEXT]  close one "something was wrong" about
                                 a copy (owner in person; deletes nothing, and is not "played right")
@@ -86,10 +87,9 @@ const usage = `playdocarr — finds the files your media server has to transcode
                                 playing and at the first conflict); playdocarr purge run --dry-run only lists
   playdocarr originals [delete …]  films kept as both and what deleting each original frees; delete one
                                 (FIX_ID --token T) or all eligible (--all --list T); cannot be undone
-                                (owner; not offered until the replace gate opens; playdocarr originals -h)
+                                (owner; not on a mergerfs pool; playdocarr originals -h)
   playdocarr seeding [--json]   copies waiting for seeding to end before they replace their originals,
-                                and the waits that ended in the last 7 days (empty until the replace
-                                gate opens)
+                                and the waits that ended in the last 7 days
   playdocarr journal [--state S] [--limit N] [--json]  placement journal, newest first: every library
                                 change planned or made, and how it ended (read-only)
   playdocarr players [--json]   players seen, their ids and whether a forecast is ready
@@ -540,6 +540,11 @@ func serve() error {
 		// A conflict journaled without its decision (a crash between the two
 		// writes) gets it at start and before every automatic run.
 		PurgeConflictsJournaled: func(cs []fixqueue.JournaledConflict) error { return planSvc.PurgeConflictsJournaled(cs) },
+		// A library's purge consent acts only as far as the accepted consent
+		// card, or a consent from before it, goes.
+		PurgeConsent: func(ps placement.Settings) fixqueue.PurgeConsent { return api.PurgeConsent(ps) },
+		// A fix without room above the free-space floor waits for it.
+		Disk: fix.DiskOf,
 		// An open "something was wrong" keeps the originals of its kind on
 		// its device, read again at the exchange and at each purge unlink.
 		ProblemOpen: func(recs []fixqueue.Record) (map[string]bool, error) { return planSvc.OpenWrong(recs) },
@@ -641,7 +646,7 @@ func serve() error {
 			logf("fixes off: %s", o.Reason)
 		}
 	} else {
-		mode = "keep-both fixes on"
+		mode = "fixes on"
 		for _, o := range st.RemediesOff {
 			logf("fix %s off: %s", o.Remedy, o.Reason)
 		}
@@ -657,7 +662,7 @@ func serve() error {
 	// nothing else is removed unless a person starts a run.
 	go fixer.RunAutoPurge(ctx)
 	// Copies that wait for seeding to end before they replace their originals;
-	// returns at once while the replace gate is shut (every release so far).
+	// returns at once while the replace gate is shut.
 	go fixer.RunLaterReplace(ctx)
 	// Files replaced on a pool's disk that the pool was not seen to serve yet;
 	// returns at once while the replace gate is shut.
@@ -1022,7 +1027,7 @@ func installSettings(getenv func(string) string, scratchDefault string) []server
 		{"PLAYDOCARR_LIBRARY_ROOTS", "", "The only directories the service may read, separated by ':'. Empty = file analysis is off.", false},
 		{"PLAYDOCARR_PATH_MAP", "", "server_prefix=local_prefix;… when the media server sees files under other paths.", false},
 		{"PLAYDOCARR_ANALYSE", "on", "File analysis (read-only). 'off' turns it off.", false},
-		{"PLAYDOCARR_FIX", "on", "Fixes (keep-both copies next to originals, only in side-by-side libraries, after the lossless consent). 'off' turns them off.", false},
+		{"PLAYDOCARR_FIX", "on", "Fixes (a verified copy next to the original, or in its place where the owner chose replace; never in a report-only library; after the lossless consent). 'off' turns them off.", false},
 		{server.EnvForecast, "as set in Settings", "Ask Jellyfin's dry run, in the work window, how files would play on a player whose app sent its device report. 'on' or 'off' here fixes it; when not set, the switch in Settings decides, and it starts off.", false},
 		{server.EnvForecastEvery, server.DefaultForecastEvery.String(), "Least time between two such questions (minimum 1s).", false},
 		{server.EnvAllowUntestedServer, "off", "'on' lets fixes run against a media-server version this release was not tested with. Off by default: such a server gets reports, analysis and forecasts, but no fix, because a version the fixes were not checked against may list, group or scan a copy differently.", false},

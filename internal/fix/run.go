@@ -113,9 +113,14 @@ type Job struct {
 	// copy is published as a sibling (SiblingPath).
 	Replace bool
 
+	// HashOriginal: the copy will wait beside its original to replace it, so the
+	// original's whole content is hashed too (Candidate.OriginalHash). No other
+	// job pays for that read.
+	HashOriginal bool
+
 	// Member, when set, runs the whole job on the disk of a mergerfs pool that
 	// holds the file: Original, the partial and the publish are then that
-	// disk's paths. Replace jobs only.
+	// disk's paths, for a side-by-side copy too.
 	Member *MemberJob
 }
 
@@ -168,6 +173,11 @@ type Candidate struct {
 	Token   string        `json:"token,omitempty"` // the partial's provenance token (Claim.Token)
 	Report  verify.Report `json:"report"`
 	Media   *MediaPair    `json:"media,omitempty"` // Result.Media, for a fix whose result a crash lost
+	// OriginalHash is, for a Job.HashOriginal job, the full SHA-256 of the
+	// original the copy was made from; "" when the original was not still from
+	// the attempt's start until it was read. It is for BeforePublish only: the
+	// journal keeps it with the publication (swap.Record.MadeFrom).
+	OriginalHash string `json:"-"`
 }
 
 // Result is what a finished attempt leaves behind.
@@ -296,6 +306,7 @@ func Run(ctx context.Context, tb Toolbox, j Job) (res Result, err error) {
 	if err := j.unchanged(); err != nil {
 		return res, err
 	}
+	src := j.watchSource()
 	// sibling is the copy's final name: the original's own name for a
 	// replace, a free name beside it otherwise. A subtitle sidecar's name
 	// carries its track's language, known once the original is probed, and
@@ -305,7 +316,12 @@ func Run(ctx context.Context, tb Toolbox, j Job) (res Result, err error) {
 	var partial string
 	if rc.srt == nil {
 		if !j.Replace {
-			if sibling, err = SiblingPath(j.Original, j.Kind, j.Label, ".mkv"); err != nil {
+			if j.Member != nil {
+				sibling, err = j.Member.siblingPath(j, ".mkv")
+			} else {
+				sibling, err = SiblingPath(j.Original, j.Kind, j.Label, ".mkv")
+			}
+			if err != nil {
 				return res, err
 			}
 			if _, err := os.Lstat(sibling); err == nil {
@@ -520,6 +536,11 @@ func Run(ctx context.Context, tb Toolbox, j Job) (res Result, err error) {
 		return res, err
 	}
 
+	originalHash, err := src.fullHash(ctx)
+	if err != nil {
+		return res, err
+	}
+
 	// A copy that takes the original's name is recognised at the exchange
 	// by what it was when it passed: its identity is read now, and must be
 	// the claimed file (checked again just below).
@@ -546,7 +567,8 @@ func Run(ctx context.Context, tb Toolbox, j Job) (res Result, err error) {
 	}
 	m.begin(StagePublish)
 	if j.BeforePublish != nil {
-		cand := Candidate{Sibling: sibling, Partial: partial, Dev: claim.dev, Ino: claim.ino, Token: claim.Token, Report: res.Report, Media: res.Media}
+		cand := Candidate{Sibling: sibling, Partial: partial, Dev: claim.dev, Ino: claim.ino, Token: claim.Token, Report: res.Report, Media: res.Media,
+			OriginalHash: originalHash}
 		if err := j.BeforePublish(cand); err != nil {
 			return res, fmt.Errorf("fix: before publishing: %w", err)
 		}

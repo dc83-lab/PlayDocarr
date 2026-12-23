@@ -11,7 +11,7 @@ import (
 
 // The seeding question for the fix worker
 // (docs/decisions/2026-12-09-seeding-signal-from-arr-history.md): the Radarr
-// and Sonarr index of the latest library read, and the connected qBittorrent
+// and Sonarr index (an instance with no list yet is read here), and the connected qBittorrent
 // with "hold while seeding" on. Without that qBittorrent nothing is asked and
 // the link count decides, exactly as without connectors.
 
@@ -52,6 +52,7 @@ func (s *Server) SeedingOf(ctx context.Context, f seeding.File) seeding.Answer {
 	c := seeding.Checker{Torrents: client, Hints: hints, OnQBit: func(err error) {
 		s.RecordConnectionCheck(qbitCheckKey, err, qbit.Failure(err))
 	}}
+	s.readUnreadArr(ctx, conns.Arr) // without the import record a stopped torrent cannot release its film
 	if ix := s.ArrIndex(); ix != nil {
 		c.Imports = ix
 	}

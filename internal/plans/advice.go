@@ -194,7 +194,7 @@ var settingAdvice = map[string]struct {
 
 // Advice is what may help with a symptom on a kind of fix, cheapest first,
 // in plain words: the table's steps, then whether another recipe exists for
-// the kind, then that the original still plays. When the device's profile
+// the kind, then how to get back to the original. When the device's profile
 // names the player app's setting for the symptom (ps; zero = none known),
 // the first line names it, in place of the generic line about it.
 func Advice(symptom string, r fix.Recipe, ps diagnose.PlayerSettings) []string {
@@ -208,7 +208,8 @@ func adviceOn(symptom string, r fix.Recipe, ps diagnose.PlayerSettings, track st
 	if !ok {
 		steps = adviceTable[""]
 	}
-	last := "The original was never changed: you can always play it instead."
+	last := "The original was never changed: play it instead where it sits next to the copy; where the copy took its place, " +
+		"undo the fix to get it back, as long as it is still kept."
 	if r == fix.RecipeSRTSidecar {
 		steps = sidecarSteps(symptom, track)
 		last = "The original film file was never changed: you can always play it without these subtitles."

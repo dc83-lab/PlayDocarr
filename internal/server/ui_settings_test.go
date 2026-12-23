@@ -49,7 +49,7 @@ func TestUISettingsSections(t *testing.T) {
 	}
 	// Connections carries the media server, Radarr, Sonarr and qBittorrent, and notifications.
 	mustContain(t, "Settings", page,
-		"<section id=\"s-connections\"><h2>Connections</h2>${serverHTML()}<div id=\"s-arr\">${arrBox}</div><div id=\"s-notify\">",
+		"<section id=\"s-connections\"><h2>Connections</h2><div id=\"s-connover\">${connOverviewHTML(cv)}</div>${serverHTML()}<div id=\"s-arr\">${arrBox}</div><div id=\"s-notify\">",
 		"api('/settings/connections')", "if (cv) wireConnections(cv);",
 		"await drawAccess();\n  await drawCleanup(ov);\n  await drawSharing();")
 	mustContain(t, "app.js", js, `<div id="s-server"><h3>Media server</h3>`)
@@ -145,15 +145,15 @@ func TestUISettingsOriginalsChoice(t *testing.T) {
 		"const rOff = o.replace_enabled ? '' : REPLACE_LATER, kbOff = c.choice === 'keep_both' ? '' : opts.kbOff || '';",
 		"${n === 0 ? 'delete at once' : plural(n, 'day')}",
 		`data-odays value="${custom ? esc(days) : ''}"`,
-		"By choosing replace you agree that, when this time is up, the service deletes the original by itself while nothing plays, without asking again.",
+		"By choosing replace you agree that the service deletes the original by itself, without asking again, once this time is up and the copy has played directly on your device with nobody reporting a problem. Until then it stays and takes its space.",
 		"A film still seeding keeps its original until seeding ends. A deleted original cannot come back.",
-		"This library only reports now. Saving a choice here lets it make copies.",
+		"This library only reports now. Saving a choice says what happens to an original; it starts nothing by itself.",
 		"api('/settings/originals/' + encodeURIComponent(id), {method: 'PUT', json})",
 		"json.keep_original_days = +(d === 'custom' ? n.value : d);",
 		"'Choose how long to keep the original.'",
 	)
 	// The first run asks keep both or replace only: its own button is the report-only answer.
-	mustContain(t, "app.js", js, "originalsChoiceHTML(l, (st.o || {}).suggested_keep_days)")
+	mustContain(t, "app.js", js, "originalsChoiceHTML(l, (st.o || {}).suggested_keep_days, {first: true})")
 	// The page's call is the owner's route, and replace is refused while the gate is shut.
 	spec := get(t, s.URL, "/api/v1/openapi.yaml")
 	i := strings.Index(spec, "  /settings/originals/{root}:")

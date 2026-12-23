@@ -28,10 +28,12 @@ them) and whether it direct-played, direct-streamed or transcoded. Open an issue
 - **No overwrite, ever.** Library files are touched only through `renameat2` with
   `RENAME_EXCHANGE` or `RENAME_NOREPLACE` (or `link` where a filesystem has no no-replace rename).
   Never a plain rename over a path, a copy over a file or an unlink. The only deletions are the
-  retention purge of the service's own undone copies and a fix discarding its own unfinished
+  retention purge (the service's own undone copies, and an original whose copy took its place, once
+  every rule for it passes or a person asked for it) and a fix discarding its own unfinished
   partial; each is written down in `docs/decisions/` with the checks it makes. Replacing originals
-  stays switched off (`placement.ReplaceGateOpen`) in every release until its acceptance test and
-  live runs pass. A change that touches `internal/swap`, `internal/fsops`, `internal/purge` or
+  is on since 1.1, per library and only where the owner chose it. No
+  release ships with its switch (`placement.ReplaceGateOpen`) on while the acceptance test is red. A
+  change that touches `internal/swap`, `internal/fsops`, `internal/purge` or
   `internal/fix` publishing gets a test that proves it keeps this.
 - **Recipes are data, tools are primitives.** Each media tool is a separate executable, never
   linked or vendored. Every invocation of one is a tested Go primitive with fixed arguments; a

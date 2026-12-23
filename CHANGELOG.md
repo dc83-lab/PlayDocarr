@@ -3,6 +3,54 @@
 Newest first. Versions before the first public release were tried on test installs only; their
 entries are short.
 
+## 1.1.0
+- **A library can now replace its originals.** Off by default: every library starts as *report only*, and
+  only the owner chooses *Replace the original with the copy*. The verified copy takes the film's name by an
+  atomic swap, and the original stays hidden beside it for the days you choose. Undo gives it its name back.
+  A remux to MKV, an added audio track and an SRT file still always stay beside the original.
+- **After a restart the service asks Radarr and Sonarr again by itself**, so a stopped torrent still ends the
+  wait of a film whose download was kept. Before, that waited for the next read of the whole library.
+- **You choose when films are replaced** (`replace_when`, `playdocarr settings originals set --when`). Film by film
+  (`per_film`, recommended): a film that is not seeding is replaced at once; one that still seeds, or that
+  nothing can tell about, gets a copy beside it and is replaced after seeding ends. Or every film at once
+  (`at_once`), with seeding going on from the hidden original. The page counts the films that may need a fix:
+  not seeding, still seeding, not known (`GET /api/v1/settings/originals/{root}/seeding`,
+  `playdocarr settings originals seeding`).
+- **A replaced original is deleted by itself, but only when every check passes.** The days are up, the kind
+  of fix is confirmed on the device, this very copy was seen playing directly there, no complaint or conflict
+  is open, nothing else links to the original, no reboot renumbered the files since the replace, and the copy matches its
+  recorded SHA-256. Otherwise it stays, and Settings → Cleanup says why.
+- **A *Replace* saved before 1.1 does not start by itself.** Replacing could be saved before it worked. Such a
+  library only reports until you choose again what happens to its originals; the page says so.
+- ***Delete original* is available** for a film kept as both, on a filesystem that can swap two files itself.
+  It is not available on a mergerfs pool.
+- **Replacing works on a mergerfs pool**, on the disk that holds the film, once the owner turns on *Replace
+  through the pool's disk* for the library. When a disk does not qualify, the page names it and says what to do.
+  Replacing on a pool now includes a film that still seeds: its copy is made on
+  the same disk and replaces the original there after seeding ends.
+- **A copy waiting for seeding to end still replaces its film after a restart that renumbered the disks.**
+  Both files are first read whole and compared with their recorded SHA-256; anything else leaves both as they
+  are. Copies made before 1.1 have no such record of the original and then wait for a person.
+- **The *Replace* choice asks what it needs to know in the same place**, in the first run and in Settings:
+  whether a torrent client seeds straight from these files and, on a pool, the pool's disk switch.
+- **The converted file of an undone replace is deleted after the retention days**, counted from the undo. It
+  goes only while the film's name holds the original, or the copy of a later replace. Before, it stayed on
+  disk for good.
+- **Connections say plainly what is connected.** Radarr, Sonarr and qBittorrent each have their own block, a
+  connected service shows a *Connected* row, and the answer to a test appears on its own card.
+- **One request allows the first fixes** (`GET` and `POST /api/v1/first-fix`). It shows one test film per kind
+  of fix, its size against the free space, when it starts and what happens to the originals. Accepting it
+  gives the lossless consent and queues exactly those films, all or nothing, and never a fix that loses something.
+- **Originals are deleted by themselves only after that request is accepted.** After an update, a library
+  that already deleted its undone copies by itself goes on doing so, if fixes were allowed too. Deleting
+  replaced originals waits until you accept. A library with the deletion consent but no consent to fixes stops
+  deleting until then.
+- **A film without room waits.** A fix that does not fit above the free-space floor waits, and a smaller one
+  runs first. Before, it failed.
+- **The original of a test film stays until you answer the test**, whatever else allows its deletion.
+- **The device picker shows recent devices first**: those active in the last 30 days, newest first. The rest
+  are behind *Show older devices*.
+
 ## 1.0.1
 - **The first visit makes the owner account.** Within an hour of the first start the page asks for a
   name and a password and signs you in; from then on you sign in with them, on any device. No more

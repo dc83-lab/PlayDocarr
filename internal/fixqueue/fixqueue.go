@@ -5,12 +5,10 @@
 // same time as file analysis. The first copy of a batch is its canary: the
 // rest of the batch waits until a person confirms that copy plays directly.
 //
-// Only the side-by-side preset acts in this release; replace stays disabled
-// (CONTRIBUTING.md, no-overwrite invariant) until placement.ReplaceGateOpen. Behind
-// the shut gate the replace presets are wired (opened only by this package's
-// tests): `replace, keep seeding` publishes by the journaled exchange, `wait
-// for one link` copies side by side and replaces the original once seeding
-// ended (laterreplace.go), and a replace is undone through
+// The side-by-side preset and, with placement.ReplaceGateOpen (on since 1.1;
+// shut only by this package's tests), the replace presets act: `replace, keep
+// seeding` publishes by the journaled exchange, `wait for one link` does the same for a film that is not seeding, and copies one
+// that is side by side and replaces it once seeding ended (laterreplace.go), and a replace is undone through
 // swap.Swapper.UndoReplace while the original is held.
 package fixqueue
 
@@ -398,8 +396,8 @@ type Record struct {
 	PlacementBegun bool `json:"placement_begun,omitempty"`
 	// PlacementNote is why the latest attempt, in a library set to replace, made
 	// a side-by-side copy instead: its pool can replace only through the disk
-	// that holds the file, and the library or this version does not allow that
-	// for it (placement.MemberRootAction). "" otherwise.
+	// that holds the file, and the library does not allow that
+	// (placement.MemberRootAction). "" otherwise.
 	PlacementNote string    `json:"placement_note,omitempty"`
 	QueuedAt      time.Time `json:"queued_at,omitzero"`
 	StartedAt     time.Time `json:"started_at,omitzero"`
@@ -537,7 +535,8 @@ type LaterReplace struct {
 	// Seeding is the latest scan's seeding answer: its state, the signal
 	// that gave it (qbittorrent, qbittorrent_hint, links), the reason and
 	// any connector that could not answer. Without connectors it is the link
-	// count's own answer. Absent before the first scan.
+	// count's own answer. Before the first scan it is the answer read when the
+	// attempt started.
 	Seeding *seeding.Answer `json:"seeding,omitempty"`
 	// Note says, for a person, what the latest scan found or why the replace
 	// is waiting.
@@ -550,6 +549,10 @@ type LaterReplace struct {
 	// StoppedAt is when Stopped was set (zero on a record stopped before it
 	// was kept).
 	StoppedAt time.Time `json:"stopped_at,omitzero"`
+	// FailedProofs counts the whole reads of a renumbered original and copy that
+	// ended without an answer (maxFailedProofs); one that playback or a stop
+	// ended is not counted.
+	FailedProofs int `json:"failed_proofs,omitempty"`
 }
 
 // SeedingWait marks a copy's wait for seeding to end as the batched seeding
@@ -630,6 +633,18 @@ type Journal interface {
 // Swapper performs journaled placements (*swap.Swapper in production).
 type Swapper interface {
 	PublishSibling(jobID, converted, sibling, fullHash string) (swap.Record, error)
+	// PublishSiblingOnDisk is PublishSibling for a copy built in the folder on, on
+	// the disk of a mergerfs pool that holds the original: the names are the
+	// pool's, and so is what is journaled.
+	PublishSiblingOnDisk(jobID, converted, sibling, fullHash string, on swap.DiskFolder) (swap.Record, error)
+	// PublishWaiting is either of them for a copy that is to replace its original
+	// later: it journals the original's full SHA-256 too.
+	PublishWaiting(swap.Waiting) (swap.Record, error)
+	// ProveRenumbered reads a waiting copy and its original whole, when a reboot
+	// gave either another number, and answers with the proof to replace on
+	// (swap/renumbered.go). It takes minutes and is called without the worker's
+	// lock; the proof's Replace is called under it.
+	ProveRenumbered(ctx context.Context, q swap.Renumbered) (swap.Proven, error)
 	Resume(swap.Record) (swap.Record, error)
 	// ResumeSettled is Resume that calls settle with the job's end before the
 	// journal closes it; when settle fails the job stays open.
@@ -682,6 +697,11 @@ type Config struct {
 	// the probe of this run, or one run (or awaited) now — never a guess.
 	// Production passes server.RootCapabilities; nil probes the root itself.
 	Probe func(root string) (fsops.Capabilities, error)
+
+	// Disk reads the filesystem that holds a path (fix.DiskOf in production):
+	// a queued fix that has no room above the floor waits (WaitSpace) while one
+	// that fits runs. nil: only the job's own check, which fails the fix.
+	Disk func(path string) (fix.Disk, error)
 
 	// Identify reads a file's identity and link count; nil = fsops.Identify.
 	// A replace reads the original with it before the copy is made, and the
@@ -757,6 +777,10 @@ type Config struct {
 	// the run summary, the notification and, on a conflict, the decision
 	// that asks a person. It is called without the worker's lock.
 	OnAutoPurge func(PurgeRun)
+	// PurgeConsent is what a library's purge consent covers now (the consent
+	// card, server/consentcard.go). nil: the consent in its settings covers
+	// everything the purge may remove.
+	PurgeConsent func(ps placement.Settings) PurgeConsent
 	// AutoPurgeHold, when it returns a reason, holds every automatic purge:
 	// an earlier automatic run stopped at a conflict and a person has not
 	// answered it yet. nil holds nothing.
@@ -842,6 +866,7 @@ const (
 	WaitWindow    = "outside_window"   // outside the window or inside a blackout
 	WaitConsent   = "no_consent"       // the one-time lossless consent is not given
 	WaitLimit     = "nightly_limit"    // the next file would pass tonight's rewrite limit
+	WaitSpace     = "no_space"         // no queued file fits above the free-space floor now
 	WaitCanary    = "canary"           // every queued file waits on its batch's canary
 	WaitOtherWork = "other_work"       // file analysis holds the disk
 	WaitSettings  = "settings_invalid" // the work settings cannot be read

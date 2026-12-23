@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/dc83-lab/playdocarr/internal/words"
 )
 
 // `playdocarr settings` shows and changes the settings the web page's Settings
@@ -30,7 +32,9 @@ playdocarr settings work set [flags]                see playdocarr settings work
 playdocarr settings placement [--json]
 playdocarr settings placement set --root ID|PATH [flags]
 playdocarr settings originals [--json]              what happens to the original of a fixed file
-playdocarr settings originals set --root ID|PATH --choice report_only|keep_both|replace [--keep-original-days N]
+playdocarr settings originals set --root ID|PATH --choice report_only|keep_both|replace [--when per_film|at_once] [--keep-original-days N]
+playdocarr settings originals seeding --root ID|PATH [--json]
+                                             how many films that wait for a fix still seed (before you choose replace)
 
 A secret given as "-" is read from the first line of standard input, which keeps
 it out of the shell history. Sizes are decimal: 500GB, 1.5TB, 750MB; a bare
@@ -67,6 +71,8 @@ func settingsCmd(args []string) error {
 		return clientCmd("GET", "/settings/placement", nil, rest, func(b []byte) error { return printPlacement(os.Stdout, b) })
 	case what == "originals" && set:
 		return setOriginals(rest, os.Stdout)
+	case what == "originals" && len(rest) > 0 && rest[0] == "seeding":
+		return originalsSeeding(rest[1:], os.Stdout)
 	case what == "originals":
 		return clientCmd("GET", "/settings/originals", nil, rest, func(b []byte) error { return printOriginals(os.Stdout, b) })
 	}
@@ -595,7 +601,7 @@ func printWork(w io.Writer, b []byte) error {
 		return err
 	}
 	s := r.Settings
-	fmt.Fprintf(w, "Work (saved now; conversions, the next stage, will obey it)%s\n", onOff(r.Saved, "", " — defaults, not saved yet"))
+	fmt.Fprintf(w, "Work (when fixes run, and their limits)%s\n", onOff(r.Saved, "", " — defaults, not saved yet"))
 	fmt.Fprintf(w, "  window: %s-%s server time (%s)\n", s.WindowStart, s.WindowEnd, r.Status.TimeZone)
 	switch {
 	case r.Status.Open:
@@ -729,6 +735,8 @@ type libraryView struct {
 	ID, Root    string
 	Saved       bool
 	Recommended string
+	DeleteWaits bool `json:"delete_waits"`
+	UndonePurge bool `json:"undone_copies_purge"`
 	Settings    struct {
 		Preset          string
 		SharedPath      *bool  `json:"shared_path"`
@@ -762,7 +770,7 @@ func printLibrary(w io.Writer, l libraryView) {
 	fmt.Fprintf(w, "    preset: %s%s; torrent seeds from these files: %s\n", s.Preset, onOff(s.Preset == l.Recommended, " (recommended)", "; recommended: "+l.Recommended), shared)
 	fmt.Fprintf(w, "    hold while linked: %s; free floor %s; side-by-side label %q; keep originals %s\n",
 		onOff(s.HoldWhileLinked, "yes", "no"), gbText(s.FloorBytes), s.Label, keepDaysText(s.RetentionDays))
-	fmt.Fprintf(w, "    automatic purge: %s\n", consentText(s.AutoPurge, s.AutoPurgeSince))
+	fmt.Fprintf(w, "    automatic purge: %s\n", consentText(s.AutoPurge, s.AutoPurgeSince)+waitsText(l.DeleteWaits, l.UndonePurge))
 	fmt.Fprintf(w, "    added audio tracks: %s\n", audioApprovalText(s.AddAudio, s.AddAudioSince))
 	if l.PlacementNote != "" {
 		fmt.Fprintf(w, "    note: %s\n", l.PlacementNote)
@@ -817,6 +825,17 @@ func keepDaysText(days int) string {
 }
 
 // consentText says whether the purge runs by itself, and since when.
+// waitsText follows a purge consent that does not act on everything yet.
+func waitsText(waits, undone bool) string {
+	switch {
+	case !waits:
+		return ""
+	case undone:
+		return "; for undone copies only: replaced originals wait until the owner allows the test fixes on the web page"
+	}
+	return "; nothing is deleted by itself until the owner allows the test fixes on the web page, apart from an original the owner asked to delete that could not go at once"
+}
+
 func consentText(on bool, since string) string {
 	if !on {
 		return "off (only a person starts a purge)"
@@ -835,7 +854,7 @@ func printPlacement(w io.Writer, b []byte) error {
 	if err := json.Unmarshal(b, &r); err != nil {
 		return err
 	}
-	fmt.Fprintln(w, "Placement per library (saved now; conversions, the next stage, will obey it)")
+	fmt.Fprintln(w, "Placement per library")
 	if len(r.Libraries) == 0 {
 		fmt.Fprintln(w, "  no library folders are set (PLAYDOCARR_LIBRARY_ROOTS)")
 	}
@@ -971,11 +990,15 @@ func libraryIDOf(root, lister string) (string, error) {
 // ---- originals ----------------------------------------------------------------------
 
 type originalsLibrary struct {
-	ID, Root  string
-	Saved     bool
-	Preset    string
-	Originals struct {
+	ID, Root string
+	Saved    bool
+	Preset   string
+	// DeleteWaits: something the consent below covers waits until the card is accepted.
+	DeleteWaits bool `json:"delete_waits"`
+	UndonePurge bool `json:"undone_copies_purge"`
+	Originals   struct {
 		Choice           string `json:"choice"`
+		ReplaceWhen      string `json:"replace_when"`
 		KeepOriginalDays int    `json:"keep_original_days"`
 		AutoPurge        bool   `json:"auto_purge"`
 		AutoPurgeSince   string `json:"auto_purge_since"`
@@ -991,11 +1014,15 @@ func printOriginalsLibrary(w io.Writer, l originalsLibrary) {
 		fmt.Fprintln(w, "    keep both: the original stays and the fixed copy sits beside it (twice the space)")
 	case "replace":
 		fmt.Fprintf(w, "    replace: the fixed copy takes the original's name; the original is kept for undo %s, then deleted\n", keepDaysText(o.KeepOriginalDays))
-		fmt.Fprintln(w, "    films still seeding keep the original until seeding ends")
+		if o.ReplaceWhen == "at_once" {
+			fmt.Fprintln(w, "    every film is replaced at once; seeding continues from the hidden original")
+		} else {
+			fmt.Fprintln(w, "    films that are not seeding are replaced at once; a film still seeding gets a copy beside it and is replaced when seeding ends")
+		}
 	default:
 		fmt.Fprintln(w, "    report only: nothing is fixed in this library, so no original is touched")
 	}
-	fmt.Fprintf(w, "    automatic purge: %s\n", consentText(o.AutoPurge, o.AutoPurgeSince))
+	fmt.Fprintf(w, "    automatic purge: %s\n", consentText(o.AutoPurge, o.AutoPurgeSince)+waitsText(l.DeleteWaits, l.UndonePurge))
 }
 
 func printOriginals(w io.Writer, b []byte) error {
@@ -1030,6 +1057,7 @@ func originalsBody(args []string) (root string, body map[string]any, err error) 
 	fs := flag.NewFlagSet("playdocarr settings originals set", flag.ContinueOnError)
 	r := fs.String("root", "", "the library: its id or its path, as playdocarr settings originals lists them")
 	choice := fs.String("choice", "", "report_only (fix nothing in this library), keep_both (original and copy side by side) or replace (the copy takes the original's name)")
+	when := fs.String("when", "", "with replace: per_film (recommended: films that are not seeding are replaced at once; a film still seeding gets a copy beside it and is replaced when seeding ends) or at_once (every film is replaced at once; seeding continues from the hidden original); left out, a library that replaces keeps its way")
 	days := fs.Int("keep-original-days", 0, "with replace: days the original is kept for undo before it is deleted (0 = at the first idle moment; 3 and 14 are the usual)")
 	if err := noFlags(fs, args); err != nil {
 		return "", nil, err
@@ -1050,7 +1078,62 @@ func originalsBody(args []string) (root string, body map[string]any, err error) 
 		}
 		body["keep_original_days"] = *days
 	}
+	if v["when"] {
+		if *choice != "replace" {
+			return "", nil, errors.New("--when goes with --choice replace")
+		}
+		if *when != "per_film" && *when != "at_once" {
+			return "", nil, errors.New("--when must be per_film or at_once")
+		}
+		body["replace_when"] = *when
+	}
 	return *r, body, nil
+}
+
+// originalsSeeding prints how many of a library's films that wait for a fix
+// still seed.
+func originalsSeeding(args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("playdocarr settings originals seeding", flag.ContinueOnError)
+	r := fs.String("root", "", "the library: its id or its path, as playdocarr settings originals lists them")
+	asJSON := fs.Bool("json", false, "print the API answer as JSON")
+	if err := noFlags(fs, args); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*r) == "" {
+		return errors.New("--root is required (playdocarr settings originals lists the libraries)")
+	}
+	id, err := libraryIDOf(*r, "playdocarr settings originals")
+	if err != nil {
+		return err
+	}
+	b, err := call("GET", "/settings/originals/"+url.PathEscape(id)+"/seeding", nil)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		_, err = out.Write(b)
+		return err
+	}
+	var n struct {
+		Known      bool   `json:"known"`
+		Reason     string `json:"reason"`
+		Films      int    `json:"films"`
+		NotSeeding int    `json:"not_seeding"`
+		Seeding    int    `json:"seeding"`
+		NotKnown   int    `json:"not_known"`
+	}
+	if err := json.Unmarshal(b, &n); err != nil {
+		return err
+	}
+	if !n.Known {
+		fmt.Fprintln(out, "not known: "+n.Reason)
+		return nil
+	}
+	fmt.Fprintf(out, "%s may need a fix\n", words.Count(n.Films, "film", ""))
+	fmt.Fprintf(out, "  not seeding: %d (a replaced original is still held for the days you keep it)\n", n.NotSeeding)
+	fmt.Fprintf(out, "  still seeding, or linked from another folder: %d (twice the space until that ends)\n", n.Seeding)
+	fmt.Fprintf(out, "  not known: %d (treated as still seeding)\n", n.NotKnown)
+	return nil
 }
 
 func setOriginals(args []string, out io.Writer) error {

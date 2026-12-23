@@ -94,11 +94,12 @@ func TestPurgeRemovesAnUndoneCopy(t *testing.T) {
 // The list-only kinds are refused before anything is journaled, on both
 // kinds of root.
 func TestPurgeListOnlyKindsOnBothRoots(t *testing.T) {
+	withoutHeldUnlink(t)
 	for name, build := range map[string]func(*testing.T) (string, string, Record){
 		"rename root": undoneOnRenameRoot, "link-only root": undoneOnLinkOnlyRoot,
 	} {
 		_, hidden, done := build(t)
-		for _, k := range []PurgeKind{PurgeUndoneReplace, PurgeHeldOriginal} {
+		for _, k := range []PurgeKind{PurgeHeldOriginal} {
 			j := &memJournal{}
 			_, err := linkOnly(j).Purge("p1", PurgeCandidate{Kind: k, Job: "j1", Path: hidden, Identity: done.NewFile})
 			if !errors.Is(err, ErrNotPurgeable) || len(j.recs) != 0 {

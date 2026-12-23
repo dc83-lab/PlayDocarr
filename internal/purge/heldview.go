@@ -54,7 +54,10 @@ var heldActions = []string{ActWait, ActTestKind, ActPlayCopy, ActDismissComplain
 const (
 	heldSwitchOff = "the automatic purge of held originals is off in this version"
 	heldNoFix     = "no fix record holds this replace"
-	heldNoClock   = "no exchange time journaled, so whether a later job on this film failed is not known"
+	// TestNotAnswered is why a test film's original stays whatever else passes.
+	TestNotAnswered = "this film is the test of its kind of fix and nobody answered it yet; the original stays until " +
+		"the test is answered \"played right\" or the waiting films are let go without it"
+	heldNoClock = "no exchange time journaled, so whether a later job on this film failed is not known"
 )
 
 // HeldCheck is one rule's answer. Anything unknown or unreadable is not OK.
@@ -155,6 +158,8 @@ func (p *planner) heldView(held Candidate, pub swap.Record, f *Fix, read HeldRea
 
 	if f == nil {
 		check(RuleKinds, heldNoFix)
+	} else if f.TestOpen {
+		check(RuleKinds, TestNotAnswered, ActTestKind)
 	} else {
 		check(RuleKinds, kindsWhy(*f), ActTestKind)
 	}

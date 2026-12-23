@@ -137,9 +137,27 @@ type Record struct {
 	// only ever appended; none authorises a later step.
 	Rebinds []RebindNote `json:"rebinds,omitempty"`
 
+	// Renumbered is set on a replace after seeding that ran on a proof of both
+	// files' whole content, because a reboot gave one or both other numbers
+	// (renumbered.go).
+	Renumbered *RenumberedEvidence `json:"renumbered,omitempty"`
+
+	// MadeFrom is set on a side-by-side publish of a copy that waits to replace
+	// its original: the original as the attempt read it, by the library's name,
+	// with the SHA-256 of the bytes the copy was made from (FullHash). Absent when
+	// the original was not still from the first read to the publish, and on
+	// records written before it existed; it is never filled in later.
+	MadeFrom *fsops.Identity `json:"made_from,omitempty"`
+
 	// Member is set on a job that runs on a member disk of a mergerfs pool
 	// (member.go): every name and identity above is then the disk's.
 	Member *MemberRoute `json:"member,omitempty"`
+
+	// Via is set on a side-by-side publish in a mergerfs pool whose copy was
+	// built on the disk that holds the original (besidemember.go), and on its
+	// undo: both rename in that folder. Every name and identity above is still
+	// the pool's, so a purge and a reader need not know of it.
+	Via *DiskFolder `json:"via,omitempty"`
 }
 
 // Journal persists records. Save must be durable before it returns.
@@ -223,6 +241,19 @@ type Swapper struct {
 	// reached through: set only on the copy onMember makes for one call.
 	pin    pinnedFolder
 	pinDir string
+	// via is the pinned folder on a pool's disk the publish of a side-by-side
+	// copy and its undo rename in, while the names are the pool's: set only on
+	// the copy throughDisk makes for one call.
+	via pinnedFolder
+
+	// proof and proofNotes are the open files and the audit notes of the
+	// renumbered replace in hand: set only on the copy Proof.Replace makes.
+	// proofSpent: its one exchange was asked for.
+	proof      heldPair
+	proofNotes []RebindNote
+	proofSpent bool
+	// openPair replaces fsops.OpenPair, for tests. Nil in production.
+	openPair func(dir string, id fsops.DirIdentity, original, cp fsops.PairFile) (heldPair, pinnedFolder, error)
 
 	// Audit receives every rebind note (rebind.go) for the service log: one
 	// before the step a renumbered file is recognised for, one with the
@@ -246,6 +277,9 @@ func (s *Swapper) move(src, dst string) error {
 	do := fsops.MoveNoReplace
 	if s.MoveNoReplace != nil {
 		do = s.MoveNoReplace
+	}
+	if s.via != nil {
+		return do(s.via.Path(filepath.Base(src)), s.via.Path(filepath.Base(dst)))
 	}
 	return s.named(do(s.at(src), s.at(dst)))
 }
@@ -340,6 +374,9 @@ func (s *Swapper) syncNames(r Record) error {
 		if err := s.syncDir(d); err != nil {
 			return err
 		}
+	}
+	if s.via != nil { // the rename was made there, behind the pool's back
+		return syncDir(s.via.Path("."))
 	}
 	return nil
 }
@@ -535,7 +572,8 @@ const underOwnName = " under its own name "
 // CopyStays left no name known, or likely, to hold the copy.
 func CopyStays(r Record) bool {
 	return opOf(r) == OpReplace && r.State == StateConflict &&
-		(strings.HasPrefix(r.Note, CopyNotVerified) || strings.HasSuffix(r.Note, underOwnName+r.Converted))
+		(strings.HasPrefix(r.Note, CopyNotVerified) || strings.HasSuffix(r.Note, underOwnName+r.Converted) ||
+			r.Untouched && besideOriginal(r)) // a job on a pool's disk that ended before it renamed anything
 }
 
 // besideOriginal reports whether the job's copy was published beside the
@@ -603,6 +641,9 @@ func (s *Swapper) Resume(r Record) (Record, error) {
 	if r.Member != nil && (r.Op == OpKeepBoth || r.Op == OpUndoKeepBoth) {
 		return r, fmt.Errorf("swap: job %s: a side-by-side copy never runs on a pool's disk", r.JobID)
 	}
+	if got, err, ok := s.sighted(r); ok {
+		return got, err
+	}
 	on, done, err := s.onMember(r.Member, r.Path)
 	if err != nil {
 		return s.notOnMember(r, err, true)
@@ -613,10 +654,14 @@ func (s *Swapper) Resume(r Record) (Record, error) {
 	case "", OpReplace:
 		return s.advance(r)
 	case OpKeepBoth:
+		s, leave := s.enterVia(r)
+		defer leave()
 		return s.advanceKeepBoth(r)
 	case OpUndoReplace:
 		return s.advanceUndoReplace(r)
 	case OpUndoKeepBoth:
+		s, leave := s.enterVia(r)
+		defer leave()
 		return s.advanceUndoKeepBoth(r)
 	case OpPurge:
 		return s.resumePurge(r)
@@ -661,6 +706,9 @@ func (s *Swapper) advance(r Record) (Record, error) {
 	switch {
 	case errPath == nil && errTemp == nil && atPath.Same(r.Original) && atTemp.Same(r.NewFile):
 		// Nothing moved yet.
+		if r.Renumbered != nil {
+			return s.exchangeProven(r)
+		}
 		if s.Hooks.BeforeExchange != nil {
 			s.Hooks.BeforeExchange()
 		}
@@ -750,7 +798,7 @@ func (s *Swapper) advance(r Record) (Record, error) {
 		}
 		return s.quarantine(r, note)
 
-	case r.State == StatePlanned && errPath == nil && errTemp == nil && atPath.Same(r.NewFile):
+	case r.State == StatePlanned && errPath == nil && errTemp == nil && atPath.Same(r.NewFile) && r.Renumbered == nil:
 		// Interrupted between the exchange and the check of the displaced
 		// file, and the displaced file is not the planned original: another
 		// program put it under the library name before the exchange. The

@@ -15,16 +15,22 @@ import (
 	"github.com/dc83-lab/playdocarr/internal/fix"
 	"github.com/dc83-lab/playdocarr/internal/fsops"
 	"github.com/dc83-lab/playdocarr/internal/placement"
+	"github.com/dc83-lab/playdocarr/internal/seeding"
 	"github.com/dc83-lab/playdocarr/internal/swap"
 	"github.com/dc83-lab/playdocarr/internal/verify"
 )
 
-// openGate opens the replace gate for one test (the unexported hook; no
-// shipped code sets it).
-func openGate(t *testing.T) {
+// openGate has the replace gate open for one test, as a release has it.
+func openGate(t *testing.T) { gate(t, true) }
+
+// shutGate shuts it for one test (the unexported hook; no shipped code sets it).
+func shutGate(t *testing.T) { gate(t, false) }
+
+func gate(t *testing.T, open bool) {
 	t.Helper()
-	replaceGateForTests = true
-	t.Cleanup(func() { replaceGateForTests = false })
+	was := replaceGateShutForTests
+	replaceGateShutForTests = !open
+	t.Cleanup(func() { replaceGateShutForTests = was })
 }
 
 // verifiedRun stands in for fix.Run from the point the copy is verified: the
@@ -96,6 +102,31 @@ func replaceRig(t *testing.T, p placement.Preset) (*rig, *memJournal, *fakeSwapp
 	return r, j, sw
 }
 
+// linkSeed gives a film's original the second link a torrent client holds, so
+// that a `wait for one link` library copies it side by side first.
+func (r *rig) linkSeed(tg Target) (seed string) {
+	r.t.Helper()
+	seed = filepath.Join(r.scratch, "torrent-"+filepath.Base(tg.ServerPath))
+	if err := os.Link(tg.ServerPath, seed); err != nil {
+		r.t.Fatal(err)
+	}
+	return seed
+}
+
+// waitsBeside runs the fix of a film that seeds when its turn comes, and ends its
+// seeding once the copy is published side by side.
+func (r *rig) waitsBeside(name string) (id string, tg Target) {
+	r.t.Helper()
+	tg = r.film(name, 10)
+	seed := r.linkSeed(tg)
+	r.enqueue(tg)
+	r.until("published", func() bool { recs, _ := r.store.Fixes(); return recs[0].State == StateDone })
+	if err := os.Remove(seed); err != nil {
+		r.t.Fatal(err)
+	}
+	return r.mustOneID(), tg
+}
+
 func readFile(t *testing.T, p string) string {
 	t.Helper()
 	b, err := os.ReadFile(p)
@@ -105,14 +136,12 @@ func readFile(t *testing.T, p string) string {
 	return string(b)
 }
 
-// While the gate is shut (every release so far) a replace preset acts on
+// While the gate is shut a replace preset acts on
 // nothing, whatever the probe says, and nothing reaches the exchange.
 func TestReplaceStaysShutWithoutTheGate(t *testing.T) {
 	for _, p := range []placement.Preset{placement.ReplaceKeep, placement.WaitOneLink} {
 		t.Run(string(p), func(t *testing.T) {
-			if placement.ReplaceGateOpen {
-				t.Fatal("the replace gate is open in shipped code")
-			}
+			shutGate(t)
 			r, _, sw := replaceRig(t, p)
 			r.start()
 			res := r.enqueue(r.film("A", 10))
@@ -507,6 +536,72 @@ func TestReplaceAfterSeeding(t *testing.T) {
 	}
 }
 
+// `wait for one link` decides film by film at its turn
+// (docs/decisions/2026-12-22-replace-per-film-by-seeding.md): one that is not
+// seeding is exchanged at once, with nothing left to wait for; one that seeds, or
+// that nothing can tell about, gets its copy side by side and waits, with the
+// answer that was read. `replace, keep seeding` exchanges whatever the answer,
+// and asks nobody.
+func TestReplaceIsDecidedPerFilmBySeeding(t *testing.T) {
+	links := func(n uint64) func(string) (fsops.Identity, error) {
+		return func(p string) (fsops.Identity, error) {
+			id, err := statIdentity(p)
+			id.Links = n
+			return id, err
+		}
+	}
+	hint := func(seeding.File) seeding.Answer {
+		return seeding.Answer{State: seeding.Seeding, Source: seeding.SourceQBittorrentHint, Reason: "may still be seeding: Pack"}
+	}
+	for name, c := range map[string]struct {
+		preset placement.Preset
+		links  uint64
+		member uint64 // the disks' own count; 0 = no such reading
+		says   func(seeding.File) seeding.Answer
+		atOnce bool
+		note   string
+	}{
+		"one link":                             {preset: placement.WaitOneLink, links: 1, atOnce: true},
+		"another link":                         {preset: placement.WaitOneLink, links: 2, note: "2 links"},
+		"another link only the disks show":     {preset: placement.WaitOneLink, links: 1, member: 2, note: "2 links"},
+		"link count unknown":                   {preset: placement.WaitOneLink, note: "not known"},
+		"qBittorrent: stopped, another link":   {preset: placement.WaitOneLink, links: 2, says: qbitSays(seeding.NotSeeding, "A"), atOnce: true},
+		"qBittorrent: seeding, one link":       {preset: placement.WaitOneLink, links: 1, says: qbitSays(seeding.Seeding, "A"), note: "still seeding as A"},
+		"qBittorrent: same-named file seeds":   {preset: placement.WaitOneLink, links: 1, says: hint, note: "Pack"},
+		"keep seeding: replaced while it does": {preset: placement.ReplaceKeep, links: 2, says: qbitSays(seeding.Seeding, "A"), atOnce: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			openGate(t)
+			r, _, sw := replaceRig(t, c.preset)
+			r.identify = links(c.links)
+			if c.member > 0 {
+				r.memberLinks = func(string) (uint64, error) { return c.member, nil }
+			}
+			if c.says != nil {
+				r.setSeeding(c.says)
+			}
+			rec, film := runOne(t, r, StateDone)
+			if rec.Result.Replaced != c.atOnce || (len(sw.replaces()) == 1) != c.atOnce || (rec.LaterReplace == nil) != c.atOnce {
+				t.Fatalf("at once %v: %+v, later %+v, %d exchanges", rec.Result.Replaced, rec.Result, rec.LaterReplace, len(sw.replaces()))
+			}
+			if c.atOnce {
+				if rec.Result.Sibling != film.ServerPath || rec.Result.HeldOriginal == "" {
+					t.Fatalf("%+v", rec.Result)
+				}
+			} else if lr := rec.LaterReplace; !strings.Contains(lr.Note, c.note) || lr.Seeding == nil || lr.SingleLinkScans != 0 ||
+				len(readFile(t, film.ServerPath)) != 10 {
+				t.Fatalf("%+v", lr)
+			}
+			r.mu.Lock()
+			asked := len(r.seedAsked)
+			r.mu.Unlock()
+			if c.preset == placement.ReplaceKeep && asked != 0 {
+				t.Fatal("asked about seeding for a library that replaces every film at once")
+			}
+		})
+	}
+}
+
 // What stops a replace after seeding for good: the copy stays side by side,
 // the original as it is, and the reason is kept.
 func TestReplaceAfterSeedingStops(t *testing.T) {
@@ -533,10 +628,7 @@ func TestReplaceAfterSeedingStops(t *testing.T) {
 			openGate(t)
 			r, _, sw := replaceRig(t, placement.WaitOneLink)
 			r.start()
-			target := r.film("A", 10)
-			r.enqueue(target)
-			r.until("published", func() bool { recs, _ := r.store.Fixes(); return recs[0].State == StateDone })
-			id := r.mustOneID()
+			id, target := r.waitsBeside("A")
 			c.edit(r, target.ServerPath)
 			r.clk.Advance(placement.LinkScanEvery)
 			r.w.laterReplaceTurn(context.Background())
@@ -571,10 +663,7 @@ func TestReplaceAfterSeedingCarriesTheJournaledOutcome(t *testing.T) {
 			openGate(t)
 			r, j, sw := replaceRig(t, placement.WaitOneLink)
 			r.start()
-			target := r.film("A", 10)
-			r.enqueue(target)
-			r.until("published", func() bool { recs, _ := r.store.Fixes(); return recs[0].State == StateDone })
-			id := r.mustOneID()
+			id, target := r.waitsBeside("A")
 			rec := r.state(id)
 			if rec.LaterReplace == nil {
 				t.Fatalf("no replace after seeding pending: %+v", rec)
@@ -958,9 +1047,7 @@ func TestALaterExchangeThatLosesTheCopyFailsTheFix(t *testing.T) {
 			openGate(t)
 			r, _, sw := replaceRig(t, placement.WaitOneLink)
 			r.start()
-			r.enqueue(r.film("A", 10))
-			r.until("published", func() bool { recs, _ := r.store.Fixes(); return recs[0].State == StateDone })
-			id := r.mustOneID()
+			id, _ := r.waitsBeside("A")
 			sibling := r.state(id).Result.Sibling
 			if _, err := r.w.Confirm(id); err != nil {
 				t.Fatal(err)
@@ -1031,9 +1118,7 @@ func TestALaterExchangeThatMovedTheCopyIsFollowed(t *testing.T) {
 			openGate(t)
 			r, _, sw := replaceRig(t, placement.WaitOneLink)
 			r.start()
-			r.enqueue(r.film("A", 10))
-			r.until("published", func() bool { recs, _ := r.store.Fixes(); return recs[0].State == StateDone })
-			id := r.mustOneID()
+			id, _ := r.waitsBeside("A")
 			if _, err := r.w.Confirm(id); err != nil {
 				t.Fatal(err)
 			}
@@ -1080,6 +1165,7 @@ func TestReplaceAfterSeedingNeedsTheGate(t *testing.T) {
 // The note a lossy approval shows follows the library of the file and the
 // gate: none while the gate is shut or the library keeps both.
 func TestLossyOriginalNoteFollowsTheLibrary(t *testing.T) {
+	shutGate(t)
 	r, _, _ := replaceRig(t, placement.WaitOneLink)
 	r.ps.AutoPurge, r.ps.RetentionDays = true, 3
 	r.start()

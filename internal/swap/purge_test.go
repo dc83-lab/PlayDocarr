@@ -56,7 +56,7 @@ func TestPurgeCheckRefusesWhatIsNotARemovableName(t *testing.T) {
 		"released, visible is itself": {"p1", withVisible(released, released.Path, copyID)},
 		"copy with a visible name":    {"p1", withVisible(ok, visible, copyID)},
 		"unknown kind":                {"p1", PurgeCandidate{Kind: "whatever", Job: "j1", Path: hidden}},
-		"undone replace":              {"p1", PurgeCandidate{Kind: PurgeUndoneReplace, Job: "j1", Path: hidden}},
+		"undone replace, no visible":  {"p1", PurgeCandidate{Kind: PurgeUndoneReplace, Job: "j1", Path: hidden}},
 		"held original":               {"p1", PurgeCandidate{Kind: PurgeHeldOriginal, Job: "j1", Path: hidden}},
 		"no purge id":                 {"", ok},
 		"no source job":               {"p1", PurgeCandidate{Kind: PurgeUndoneCopy, Path: hidden}},
@@ -116,6 +116,7 @@ func TestVisibleCopyCheck(t *testing.T) {
 
 // A refused shape journals nothing and touches nothing, on every platform.
 func TestPurgeListOnlyKindsJournalNothing(t *testing.T) {
+	withoutHeldUnlink(t)
 	dir := t.TempDir()
 	held := filepath.Join(dir, ".Film (2020).mkv.dpd-undone-j1")
 	if err := os.WriteFile(held, []byte("A' converted"), 0o644); err != nil {

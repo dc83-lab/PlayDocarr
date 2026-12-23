@@ -27,6 +27,7 @@ var seedingLongWaits = map[string]bool{
 	WaitCanary:  true,
 	WaitWhenNow: true,
 	WaitLimit:   true,
+	WaitSpace:   true,
 }
 
 // SeedingItem is one copy a seeding notice tells of.

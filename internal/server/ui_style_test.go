@@ -39,7 +39,7 @@ func TestOverviewVerdictBlock(t *testing.T) {
 	defer s.Close()
 	js := get(t, s.URL, "/app.js")
 	for _, want := range []string{
-		"h += verdictBlock(rep, fixed);",
+		"verdictBlock(rep, S.fixes ? confirmedCopies() : [])",
 		`<section class="verdict" aria-label="Verdict"><div class="dateline">`,
 		"library of ${plural(sm.files || 0, 'file')} · checked",
 		`<a class="cr" href="#/library?v=${k}"><b class="crn`,

@@ -35,7 +35,7 @@ func TestUIWordsHonest(t *testing.T) {
 	}
 	// Every wait reason the plans and the fix queue send has words.
 	fixwait := slice(t, js, "const FIXWAIT = ", "});")
-	for _, k := range []string{"test:", "journal_replay:", "decision:", "when_now:", "library_not_approved:", "purge_reading:", "start_recovery:"} {
+	for _, k := range []string{"test:", "journal_replay:", "decision:", "when_now:", "library_not_approved:", "purge_reading:", "no_space:", "start_recovery:"} {
 		if !strings.Contains(fixwait, k) {
 			t.Errorf("FIXWAIT has no %s", k)
 		}

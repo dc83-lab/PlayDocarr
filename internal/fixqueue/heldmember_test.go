@@ -153,7 +153,7 @@ func TestMemberReplaceBelongsToThePoolsLibrary(t *testing.T) {
 	if hs, err := r.w.HeldCopies(); err != nil || len(hs) != 0 {
 		t.Fatalf("held copies while pending: %+v, %v", hs, err)
 	}
-	if c := heldItem(t, r.w, pub.Retention); c.State != purge.Kept || !strings.HasPrefix(c.Reason, "pool visibility pending since") {
+	if c := heldItem(t, r.w, pub.Retention); c.State != purge.Waiting || !strings.HasPrefix(c.Reason, "pool visibility pending since") {
 		t.Fatalf("pending: %s %q", c.State, c.Reason)
 	}
 
@@ -167,11 +167,9 @@ func TestMemberReplaceBelongsToThePoolsLibrary(t *testing.T) {
 	if ok, err := r.w.RecordCopySeen(rec.ID, sightingAfter(m.VisibleAt)); !ok || err != nil {
 		t.Fatalf("a sighting: %v, %v", ok, err)
 	}
-	if c := heldItem(t, r.w, pub.Retention); c.Reason != purge.HeldPurgeOff || c.Root != r.root || failing(t, c) != "" {
+	if c := heldItem(t, r.w, pub.Retention); c.State != purge.Eligible || c.Root != r.root || failing(t, c) != "" {
 		t.Fatalf("confirmed: %s %q in %q, failing %q", c.State, c.Reason, c.Root, failing(t, c))
 	}
-	r.nothingPurged(sw, pub.Retention)
-
 	// The undo, left open by a pool that did not answer, then resumed.
 	sw.undo = func(u swap.Record) (swap.Record, error) { return u, errors.New("no answer") }
 	if _, u, err := r.w.Undo(rec.ID); err == nil || errors.Is(err, ErrNotUndoable) || u.State != swap.StatePlanned {

@@ -77,7 +77,7 @@ How to install, configure and run PlayDocarr. What the screens mean: [user guide
 
 ## Run with Docker
 The published image is `ghcr.io/dc83-lab/playdocarr` (amd64 and arm64); a version tag
-such as `:1.0.0` lets you choose when to upgrade. A `compose.yaml` example is in the
+such as `:1.1.0` lets you choose when to upgrade. A `compose.yaml` example is in the
 [README](../README.md#quick-start).
 ```
 docker run -d --name playdocarr --restart unless-stopped \
@@ -212,9 +212,9 @@ port is needed** for them:
 - **Event kinds** you can switch (all ticked by default; a saved list keeps what it names):
   `finding`, `job_done`, `job_failed`, `purge` and `seeding` — copies waiting for seeding to end
   before they replace their originals, and waits that ended, as one batched message (titles only;
-  the torrent name only with paths allowed). `seeding` is never sent while the replace gate is shut;
+  the torrent name only with paths allowed). `seeding` concerns only libraries that replace originals film by film;
   `GET /api/v1/seeding` (read role; the torrent name only for the owner) and `playdocarr seeding` list the
-  same waits, Home shows them as a card (hidden while the gate is shut), and the agent `status`
+  same waits, Home shows them as a card, and the agent `status`
   counts them. `arr_warning`, decisions and the test are always sent.
 - **Radarr and Sonarr** (optional, Settings → Connections): with every report the service reads,
   in the background, which library files each instance manages (Radarr `GET /api/v3/movie`,
@@ -247,7 +247,6 @@ port is needed** for them:
   `mediaInfo` is compared by its size alone: when the sizes match there is no warning and the fix
   says `stream_data: not_told`. A profile 7 and a profile
   8.1 file carry the same range name there (`DV HDR10`), so for that fix the size is what tells.
-  All of this stays unused while the replace gate is shut.
   A rescan that fails or times out is a code on the fix; the fix stays
   done. It runs beside the fix worker and never holds the next fix back.
   With "import hint" on (off by default) the instance may call this service when it imports a
@@ -271,7 +270,8 @@ port is needed** for them:
   history), a torrent holding a file of the same name and size can only hold, never release;
   (3) otherwise the link count, as without connectors. A connector that does not answer is
   "not known", never "not seeding": the next signal decides and the page names the failure. The
-  replace after seeding (`wait for one link`) still needs two quiet scans in a row; the originals
+  replace after seeding (`wait for one link`) still needs two quiet scans in a row; a film that is
+  not seeding when its fix starts is replaced at once, on one such answer; the originals
   list and the fix say which signal held the original. Without qBittorrent nothing changes.
 
 ### Setting up Radarr, Sonarr and qBittorrent
@@ -325,29 +325,32 @@ notifications; it never delays a shutdown for them.
   are write-only through the API (it says only whether each is set) and never appear in logs,
   errors or the stored channel status. They are stored unencrypted in the data directory, like
   the media-server key.
-- The service never writes to the media server, and never changes, renames over or deletes a
-  library file; the one deletion is the retention purge of its own undone copies, which a person
-  starts, or the library's purge consent starts (below). The one write is a fix's new copy next to its original: built under a hidden
+- The service never writes to the media server, never changes a library file's data and never renames
+  over one. The one deletion of a finished file is the retention purge (below), which a person starts,
+  or the library's
+  purge consent starts: its own undone copies, and originals whose copy took their place, under the rules
+  below. The one new file is a fix's copy: built under a hidden
   `.dpd-partial` name, verified (frames, duration, timestamps, tracks, Dolby Vision profile, decoded
   sample pictures; in a Matroska copy also that its track list comes before the media data), then
-  given its final name with a call that fails rather than overwrite.
-  Replacing originals is disabled in every release until its acceptance test passes in CI (see
-  "Filesystem acceptance test" below) and live runs on real setups pass. The gate is a constant
-  in the code (`placement.ReplaceGateOpen`), not an environment variable or setting: no
-  configuration turns it on. While it is shut, the replace choice and *Delete original* answer 409
-  `replace_gate_closed` and the page says "not offered in this version". The undo of a replace is
-  not gated: while the gate is shut no replace exists to undo.
-  See "What happens to the original" below for what they do once a release opens it.
+  given its final name next to the original with a call that fails rather than overwrite, or, in a library
+  that replaces originals, exchanged with the original in one atomic step.
+  Replacing originals is on since 1.1, but no library does it until its owner chooses it: every
+  library starts as `report_only`. The switch is a constant in the code (`placement.ReplaceGateOpen`), not
+  an environment
+  variable or setting. In a build where it is off, the replace choice and *Delete original* answer 409
+  `replace_gate_closed`; the undo of a replace works either way.
+  See "What happens to the original" below.
 - Undo of one fix (`POST /api/v1/fixes/{id}/undo`, the web page's *Undo this fix*, `playdocarr fix undo`,
   the agent tool `undo_fix`) moves the service's own copy to a hidden name beside it,
-  `.<copy name>.dpd-undone-<job>`, with a rename that fails rather than overwrite; the original is
-  not touched. The hidden copy stays on disk until a retention purge deletes it, after the
+  `.<copy name>.dpd-undone-<job>`, with a rename that fails rather than overwrite; an original next to it is
+  not touched. Where the copy had taken the film's name, the two are exchanged back (op `undo_replace`): the
+  original gets its name again and the copy the hidden one. That works only while the original is still
+  held. The hidden copy stays on disk until a retention purge deletes it, after the
   library's retention days (below).
-  Every step is journaled (`playdocarr journal`, op `undo_keep_both`); an undo a restart interrupted is
+  Every step is journaled (`playdocarr journal`, op `undo_keep_both` or `undo_replace`); an undo a restart interrupted is
   finished at the next start. An undo is refused while a fix runs on the same library root, or while
   the retention purge reads a name of the same fix, or one in the film's folder, whole (minutes on a
-  film; try again when it ends), and no fix starts on a root while its undo runs. There is no undo of a whole library, and none of a
-  replace while replace is disabled.
+  film; try again when it ends), and no fix starts on a root while its undo runs. There is no undo of a whole library.
 - **Link-only roots** (mergerfs and other pools where the probe finds no rename-without-replace):
   there a copy was published with link(2), so it has two names — the visible one and the hidden
   `.dpd-partial` name it was built under — and the visible name cannot be renamed away safely.
@@ -382,8 +385,9 @@ notifications; it never delays a shutdown for them.
 - **Retention purge** — the one deletion (product spec §2.9,
   `docs/decisions/2026-12-06-retention-purge-open-questions.md`). It deletes the hidden names of
   copies a person undid, once the library's retention days (Settings, per library; 14 by default,
-  0 = at the first idle moment) have passed since the undo, and an original a person asked to
-  delete (below). A person starts a run after seeing the list: the web page's
+  0 = at the first idle moment) have passed since the undo, an original a replace holds once every
+  rule for it passes (below), and an original a person asked to delete (below). A person starts a run
+  after seeing the list: the web page's
   Settings → Cleanup (*Delete the eligible copies now*), `playdocarr purge run --plan HASH`, or
   `POST /api/v1/purge/runs` with `{"dry_run": false, "plan_hash": …}`. `playdocarr purge` and
   `GET /api/v1/purge` show the list without deleting anything, with its `plan_hash`: a run acts
@@ -402,9 +406,11 @@ notifications; it never delays a shutdown for them.
   is removed there, and the run stops. Each removal
   is journaled (`playdocarr journal`, op `purge`); a run a restart interrupted removed nothing or is
   recorded as done at the next start, never repeated. Never deleted: visible copies, originals
-  (other than one a person asked to delete), the hidden second name of a copy still in use, a
-  verified copy kept after a failed publish (it is listed for a person), and, in this version, held
-  originals of a replace (next item). After a reboot or remount that changed a file's device or inode number, an
+  (other than one a person asked to delete, or one a replace holds that passes every rule of the next
+  item), the hidden second name of a copy still in use, and a
+  verified copy kept after a failed publish (it is listed for a person). The converted file of an
+  undone replace goes like an undone copy, only while the film's name holds the original again, or
+  the copy of a later replace. After a reboot or remount that changed a file's device or inode number, an
   undone copy's last name is still removed when its provenance token and full SHA-256 prove it is
   the service's own unchanged copy; every other name is a conflict for a person, except a replace's
   held original, which is listed kept instead (next item; see "Reboots, pools and file identity"
@@ -412,14 +418,15 @@ notifications; it never delays a shutdown for them.
   described there.
 - **A replace's held original** (product spec §2.9,
   `docs/decisions/2026-12-18-held-original-purge-evidence.md`) — after a replace the original stays
-  beside the film as `.<name>.dpd-original-<job>` (a long name is cut to the file name limit). The
-  rules for deleting it are built but switched off by two constants in the code
-  (`heldOriginalPurgeOn`, `heldOriginalUnlinkOn`), not settings: no run removes one, automatic or
-  started by a person. `playdocarr purge` lists it with the first rule that holds it; Settings → Cleanup
+  beside the film as `.<name>.dpd-original-<job>` (a long name is cut to the file name limit). A
+  purge run, automatic or started by a person, deletes it only when every rule below passes (on since 1.1; two
+  constants in the code, `heldOriginalPurgeOn` and `heldOriginalUnlinkOn`, not settings). `playdocarr purge`
+  lists it with the first rule that holds it; Settings → Cleanup
   shows these originals as their own group, *Originals held by a replace*, with what else is missing
   and what you can do, and `GET /api/v1/purge` gives every rule's answer under `held`. The rules:
   - the library's retention days have passed since the exchange, as the journal recorded it
-    (`exchanged_at`); a replace with no recorded time is left to a person;
+    (`exchanged_at`; on a pool's disk, since the pool was seen to serve the copy); a replace with no
+    recorded time is left to a person;
   - the kind of fix is confirmed on the fix's device and its bound player app, at the recipe's
     current revision (`playdocarr device kinds`);
   - this very copy was seen playing directly on that device since it took the film's name
@@ -458,8 +465,8 @@ notifications; it never delays a shutdown for them.
   client, gets 403. It is an audit row like other writes. It deletes nothing, confirms no kind and
   does not say the copy played right; every other rule goes on holding the original.
 
-  When every rule passes the list says "its time is up and every check passed, but this version does not
-  delete held originals by itself": only the switch holds it. "Superseded before it was seen playing; never deleted by the
+  When every rule passes the list says it is eligible ("every rule passes"), and the next run deletes it.
+  "Superseded before it was seen playing; never deleted by the
   service" is permanent: the copy was replaced or removed (an *arr upgrade, say) while the service
   had no direct play of it on record. Putting the same copy back does not lift it. Such an original
   keeps its space until you decide about it yourself; check the film before you remove a hidden name
@@ -470,19 +477,33 @@ notifications; it never delays a shutdown for them.
   days (3, 14 or any 0..36500; 0 = delete at once, at the first idle moment after the copy is
   published, never "never delete"): a view over the placement settings,
   `GET/PUT /api/v1/settings/originals/{root}` and
-  `playdocarr settings originals [set --root ID|PATH --choice report_only|keep_both|replace --keep-original-days N]`.
+  `playdocarr settings originals [set --root ID|PATH --choice report_only|keep_both|replace --when per_film|at_once --keep-original-days N]`.
+  `replace_when` (`--when`) says how a library replaces: `per_film` (recommended, `wait_for_one_link`)
+  or `at_once` (`replace_keep_seeding`); left out, a library that replaces keeps its way.
+  `GET /api/v1/settings/originals/{root}/seeding` (`playdocarr settings originals seeding --root ID|PATH`)
+  counts the films that may need a fix by whether they seed now: not seeding, seeding, not known.
   On the web page this choice is the one control of a library's preset; the preset is shown
   read-only under *Show advanced*, and the library's own save never sends it. Replace sets the
-  recommended replace preset, `retention_days` and `auto_purge` (the purge consent, with the date
+  preset of the way chosen, `retention_days` and `auto_purge` (the purge consent, with the date
   it was given); report only and keep both withdraw the consent. Owner only; every change is an
-  audit row. In this version replace is refused everywhere (409 `replace_gate_closed`). Once it is
-  offered, a library whose filesystem probe does not allow it, or has not run yet, still refuses it
-  with that reason (409 `preset_not_allowed`, nothing saved).
+  audit row. Replace needs `shared_path` answered `false` (400 `invalid_settings` otherwise; the same `PUT` may
+  carry the answer, and `member_disk_replace`). A library whose filesystem probe does not allow it, or has
+  not run yet, refuses it with that reason (409 `preset_not_allowed`, nothing saved).
+- **The consent card** — `GET /api/v1/first-fix?device_id=…` and `POST /api/v1/first-fix`: the owner in
+  person gives the lossless consent and queues one test film per kind in one step. `auto_purge` acts
+  only once it is accepted. After an update from a version before 1.1, a library with both consents goes on
+  deleting its undone copies; its replaced originals, and everything on a library with the purge consent
+  alone, wait for the card (`delete_waits`). The table of every case:
+  `docs/decisions/2026-12-23-consent-card-and-earlier-consents.md`.
+- **Free space** — a queued fix that does not fit above the free-space floor waits (reason `no_space` in
+  `GET /api/v1/fixes`) while a smaller one that fits runs; it starts when there is room. Nothing that a purge
+  may delete later counts as free.
 - **Automatic purge** — the fix worker looks every 30 seconds and runs the same purge, one library
   at a time, when nothing plays (two quiet checks in a row once playback was seen), with every
   check above. It acts on two things only:
-  on a library with `auto_purge` on, every name eligible there (an undone copy's hidden name once
-  the retention days have passed since the undo, at the first quiet moment after that); and, on any
+  on a library with `auto_purge` on, every name eligible there (an undone copy's hidden name once the
+  retention days have passed since the undo, and a replace's
+  held original once every rule above passes, at the first quiet moment after that); and, on any
   library, an original a person asked to delete (*Delete original*) that the purge right after the
   exchange could not remove (something started playing, a link appeared), at the next quiet
   moment. Its journal records say "automatic, consent given <date>", or "automatic, a person asked
@@ -504,14 +525,14 @@ notifications; it never delays a shutdown for them.
   exchanges stopped (playback, a conflict, a refusal) or that sees playback after them purges
   nothing then; the held originals go at the next quiet moment by the automatic purge. Refused for
   a film on a library whose `shared_path` is true or unanswered (a torrent client may seed from
-  the original's own name), or whose original has another link. Owner only, no agent tool;
-  refused while the replace gate is shut.
+  the original's own name), or whose original has another link. Not available where the library's
+  filesystem refused the trial exchange, a mergerfs pool included. Owner only, no agent tool.
 - A fix refuses a file that changed since file analysis read it (size or modification time), and
   checks again right before publishing. A restart records a copy that was published just before
   the stop and removes the half-written partial of an interrupted attempt.
 - Out of scope: another program with write access to the library folder racing the final checks
   and swapping the partial. Such a program could damage the library directly; the copy still
-  cannot replace any existing file.
+  cannot overwrite any existing file.
 - To keep it strictly read-only, mount the library `:ro` or set `PLAYDOCARR_FIX=off`.
 
 ### Filesystem acceptance test
@@ -550,10 +571,12 @@ replace and undo cases and the crashes above there, with the importer writing th
 - a pool with a branch that is a plain folder instead of a disk: it does not qualify;
 - a film that is on two disks, or that a balancer moves before or after the exchange: refused or a
   conflict that names the disks, with nothing touched; a moved film can be planned again;
+- a copy published beside a film that still seeds, on the film's disk, then exchanged there, with its
+  undo before and after, and a crash at every step of that publish;
 - the fix queue itself on that pool, with the library's opt-in on (`internal/fixqueue`).
 
-A green run does not enable replace: it stays disabled until
-a release turns the gate on after it and after live runs on real setups.
+A green run does not turn replace on by itself: the gate is a constant a release sets. It is open since 1.1, and no
+release keeps it open while this suite is red.
 
 ### Reboots, pools and file identity
 Before it moves or removes a name, the service checks that the file there is the one its journal
@@ -594,22 +617,34 @@ What the service does when only those numbers changed:
   device and inode did not change, a journaled token must still be on the file. After a crash, a
   name still there is recorded `refused` and the next run decides again through the same checks; a
   name already gone (removed just before the crash) is recorded `done`.
+- **A replace after seeding** whose original or waiting copy was renumbered: when such a copy is
+  published, the original is read whole too (an extra read of the `hash` stage, only for a copy that
+  will wait) and its SHA-256 is journaled as `made_from`. Once seeding has ended and only the device
+  and/or inode differ, both files are read whole and must match their journaled SHA-256, the copy its
+  token too; then the exchange runs. On a pool the read and the exchange happen on the member disk. The
+  read takes about as long as copying both files. It runs for one film at a time, never during playback
+  or a blackout, and stops when either begins; fixes on that library wait meanwhile. Different content
+  stops the replace for good, and so do three reads that ended without an answer; both files then stay.
 - Every such recognition is audited, append-only, on the job's own journal record (`rebinds` in
   `GET /api/v1/journal`): a note saved before the step acts (the job, the step, the name, the
   journaled and the current identity) and the same note with its outcome, saved with the step's
   next journal write. If the note cannot be journaled, the file is not recognised. The service log
-  gets a `rebind:` line for each note too. The journaled identity is never rewritten, and no note
-  authorises a later step.
+  gets a `rebind:` line for each note too. The journaled identity is never rewritten (a replace
+  after seeding journals the current ones in its own record, with the first evidence beside them), and
+  no note authorises a later step.
 
 What stays a conflict for a person to resolve:
-- **The purge of a copy made before this version** (its journal has no token or no full hash), on
+- **The purge of a copy made by an old version** (its journal has no token or no full hash), on
   a root that keeps no user extended attributes (no token), of any name without the copy's fix id,
   and of an original a person asked to delete, after its device or inode changed. The run stops at
   a conflict with nothing removed and the note names the missing evidence; a replace's held
   original is not offered at all after such a change: the purge list shows it kept ("renumbered by
   a reboot") and no run touches it. For the others, remove the hidden name by hand once you have
   checked it (on a pool, on its member disk, never through the pool). The two-link undo of such an
-  older copy still works as above. Replace is never relaxed.
+  older copy still works as above.
+- **A replace after seeding without that evidence**: a copy published before 1.1, or an original that
+  changed in any way (a torrent link added or removed counts) while its copy was made. Every other
+  replace keeps the strict check.
 - **unRAID's user shares (`fuse.shfs`) and any other FUSE filesystem except mergerfs**: whether a
   name sits on more than one disk cannot be counted there, so a renumbered file is never
   recognised; every step keeps the strict check.
@@ -629,20 +664,22 @@ runs even when every identity number matches. The filesystem type is read from
 `/proc/self/mountinfo` for each library root, so the container must see the pool as a mount.
 
 **Replacing through the pool's disk (mergerfs).** A mergerfs pool refuses the atomic exchange a
-replace needs; the disks under it usually allow it. *Built, switched off with every other replace in
-this version.* When replacing is offered, a library on a pool can replace an original on the disk
+replace needs; the disks under it usually allow it. A library on a pool can replace an original on the disk
 that holds it, under these conditions:
 - The filesystem check qualifies the pool (`replace-via-member-disk` in `playdocarr probe`): a read-write
   `fuse.mergerfs` mount, every disk of the pool visible to the container at the same path mergerfs
   lists, and a trial exchange that passes on each. Mount the whole pool, not a folder of it (its
-  settings are read at its root), and the disks beside it; the check names what is missing. unRAID's user shares (`shfs`) are not supported this way.
+  settings are read at its root), and the disks beside it. The library's folder must exist on every one of them, writable for the user
+  the service runs as, also where it holds no film yet. The check names the disk and what is missing;
+  *Check again* beside the switch repeats it. unRAID's user shares (`shfs`) are not supported this way.
 - The owner turns it on for the library: *Replace through the pool's disk* in Settings → Libraries,
   `playdocarr settings placement set --root ID --member-disk-replace on`, or `member_disk_replace` in the
   API. It is off by default, an agent cannot change it (403 `person_only`), it is refused where the
   check does not qualify the pool (409 `member_disk_not_possible`), and it can always be turned off.
-- The preset is `replace_keep_seeding`. Replacing after seeding has ended (`wait_for_one_link`, which
-  is what the web page's *Replace* choice saves today) and *Delete original* are not available on
-  such a pool yet.
+- A film still seeding under `wait_for_one_link` gets its copy beside the original, on the same disk,
+  and is replaced there once seeding ends. If a balancer moves one of the two files to another disk
+  meanwhile, the replace stops, says so, and both files stay.
+- *Delete original* is not available on such a pool yet.
 
 Otherwise the copy goes side by side, the original stays, and the fix says why (`placement_note`). A
 film that cannot be tied beyond doubt to one disk is refused and nothing is written. The journal, the
@@ -664,13 +701,14 @@ when its partial is created, read back at once and journaled with the copy. A re
 recognised only while the same token is still on it; a missing or different token is a conflict.
 Where the filesystem keeps no user extended attributes, the copy gets no token and the fix goes on;
 the log says so once per filesystem ("copies in … get no provenance token"), and such copies, like
-those made before this version, are recognised without it. The token is evidence of origin, not a
+those made by an older version, are recognised without it. The token is evidence of origin, not a
 secret: a tool that copies files with their attributes (`rsync -X`, `cp --preserve=xattr`) copies it
 too.
 
 ## Health and logs
 - `GET /api/v1/health` — media server reachable, analysis and fixes on/off and why, `mode`
-  (`report-only` or `keep-both`), and `media_server.sessions_refused`: true while the server reads
+  (`report-only`, or `keep-both` whenever fixes run, also where a library replaces originals), and
+  `media_server.sessions_refused`: true while the server reads
   the library with the saved key but answers 401 or 403 to what is playing, so playback is not
   watched. On Plex that is the server's own token; the media server card in Settings and the
   Devices page say to use the account token instead, and "Test and save" warns about it (the key
@@ -938,7 +976,7 @@ logged and does not change the answer.
 `playdocarr report`, `playdocarr analyse --report ID`, `playdocarr analyses`, `playdocarr fix --report ID`, `playdocarr fix preview
 SOURCE_ID`, `playdocarr fix confirm FIX_ID`, `playdocarr fix reject FIX_ID`, `playdocarr fix stop`, `playdocarr fix undo FIX_ID`, `playdocarr fixes`,
 `playdocarr plan …`, `playdocarr decision …`, `playdocarr profiles`, `playdocarr probe DIR`
-(whether a filesystem supports the atomic replace later stages need), `playdocarr settings`, `playdocarr mcp`
+(whether a filesystem supports the atomic swap a replace needs), `playdocarr settings`, `playdocarr mcp`
 (the agent tools for a desktop MCP client, below), `playdocarr device`, `playdocarr token`, `playdocarr audit`,
 `playdocarr share report` (see *Shared player results*). All of them call the HTTP API at
 `PLAYDOCARR_SERVER`, with `PLAYDOCARR_API_TOKEN` as the bearer when it is set (a named token's secret works there
@@ -971,6 +1009,8 @@ answers what the server may not approve on its own.
 | Route | Role | What |
 |---|---|---|
 | `POST /api/v1/plans` | owner | `{device, report_id \| source_ids, when: tonight\|now, deadline?, idempotency_key?}`; 201 new, 200 the same key's plan |
+| `GET /api/v1/first-fix` | read | the consent card of a device (`device_id`): test films per kind, space per filesystem, start, originals, what waits |
+| `POST /api/v1/first-fix` | owner, in person | accept the card: lossless consent and exactly the named test films, all or nothing |
 | `GET /api/v1/plans`, `GET /api/v1/plans/{id}` | read | newest first (`state`, `limit`, `offset`); items with class, size, loss, `alternative` (the route instead of this fix, as the server chose it at proposal; outside `item_hash`) and `also` (findings that still stop direct play), state and fix result, progress, canary, waiting reason, `plan_hash`, open decisions |
 | `POST /api/v1/plans/{id}/approve` | owner | `{plan_hash, lossless_only?}` |
 | `POST /api/v1/plans/{id}/approve-lossy` | owner | `{plan_hash}`; an agent's `approve_lossy` reaches the same approval only while *agent may approve lossy* is on |
@@ -1255,16 +1295,17 @@ private: it holds the media-server key. Losing the data volume loses that knowle
 journal that undo relies on — never any media.
 
 **Uninstall.**
-1. Decide about the copies first. Each fixed copy is an ordinary file next to its original. To
-   remove them, undo each fix (Activity, `playdocarr fix undo`) and run a retention purge once the
-   retention days have passed (Settings → Cleanup, `playdocarr purge run`); or keep them — they play
-   like any other file, and the originals are untouched.
+1. Decide about the copies first. Each fixed copy is an ordinary file, next to its original or, where it
+   replaced one, under the film's name with the original hidden beside it until it is deleted. To
+   go back, undo each fix (Activity, `playdocarr fix undo`; only while the original is kept) and run a retention
+   purge once the retention days have passed (Settings → Cleanup, `playdocarr purge run`); or keep the copies — they
+   play like any other file.
 2. Stop and remove the container, then the data volume: `docker rm -f playdocarr && docker volume rm playdocarr-data`.
 3. Without the service nothing removes its hidden names any more. To look for them, search the
    library roots for names containing `.dpd-`: `find /path/to/media -name '*.dpd-*'`. What they are:
    `.dpd-probe-*` a probe folder a crash left; `*.dpd-partial` a copy being built, or the hidden
    second name of an undone copy on a link-only root; `.*.dpd-undone-*` a copy you undid,
-   waiting for the purge. While replacing is off
-   in this version, no `.dpd-original-*` or `.dpd-quarantine-*` names exist; if one does, it is an
-   original — keep it. Each of the others is the service's own file and may be deleted by hand
+   waiting for the purge. A `.*.dpd-original-*` name is an original whose copy took the film's name: it may be
+   the only original left, so check the film before you delete it. Keep a `.dpd-quarantine-*` name too until
+   you have looked at it. Each of the others is the service's own file and may be deleted by hand
    once the service is gone.

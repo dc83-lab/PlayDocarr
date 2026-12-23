@@ -75,6 +75,10 @@ type Worker struct {
 	purgeRoot string
 	purgeName string // the name being read there, which the plan shows as in progress
 	purgeFix  string // the fix whose name it is; no undo of it runs until it is cleared (UndoAs)
+	// proofRoot is the library root on which a replace after seeding reads a
+	// renumbered original and its copy whole without holding mu (laterproof.go):
+	// no fix starts there until it is cleared.
+	proofRoot string
 	// seedingSent is when this process last sent a seeding notice
 	// (seedingnotice.go); a restart forgets it, and the records' marks keep
 	// it from sending anything twice.
@@ -83,6 +87,9 @@ type Worker struct {
 	// Only the Run goroutine touches these.
 	quiet   int
 	sawBusy bool
+	// fixRoot is each queued fix's library root as the room check located it
+	// (space.go); only the worker's own goroutine reads it.
+	fixRoot map[string]string
 
 	// autoMu guards the automatic purge's idle rule: the quiet checks in a
 	// row, and whether playback (or a media server that did not answer) was
@@ -611,7 +618,7 @@ func (w *Worker) Requeue(id string) (Record, error) {
 	if j, away, err := w.awayConflict(rec.JobID()); err != nil {
 		return rec, err
 	} else if away {
-		return rec, errOriginalAway(j.OriginalAt, j.OriginalUnsure)
+		return rec, errOriginalAway(swap.PoolName(j, j.OriginalAt), j.OriginalUnsure)
 	}
 	// A placement the journal still holds unfinished is this fix's to settle
 	// at the next start (reflect); a new attempt now would race it.
@@ -750,13 +757,14 @@ func (w *Worker) placementAllows(serverPath, remedy string) (code, why string, e
 	return code, why, err
 }
 
-// replaceGateForTests opens the replace gate for this package's tests only:
-// an unexported hook no env var, flag or setting reaches. Shipped code never
-// sets it, so a release acts as placement.ReplaceGateOpen says.
-var replaceGateForTests bool
+// replaceGateShutForTests shuts the replace gate for this package's tests
+// only, so that the shut gate stays proven as a way back: an unexported hook no
+// env var, flag or setting reaches. Shipped code never sets it, so a release
+// acts as placement.ReplaceGateOpen says.
+var replaceGateShutForTests bool
 
 // replaceOpen is the gate every replace path of the fix queue reads.
-func replaceOpen() bool { return placement.ReplaceGateOpen || replaceGateForTests }
+func replaceOpen() bool { return placement.ReplaceGateOpen && !replaceGateShutForTests }
 
 // placementFor reads the settings of the library that holds local, a path
 // the path rules already resolved, and checks them; the job then writes
@@ -823,6 +831,9 @@ func (w *Worker) placementFor(local, remedy string) (ps placement.Settings, d di
 	}
 	return ps, d, RefusePreset, fmt.Sprintf("the %s preset does not act in this version: only side by side is enabled until the replace acceptance test passes", ps.Preset), nil
 }
+
+// Wake makes the queue look at its next fix now rather than at its next turn.
+func (w *Worker) Wake() { w.nudge() }
 
 func (w *Worker) nudge() {
 	select {
@@ -1060,10 +1071,10 @@ func (w *Worker) publishedBeforeCrash(r Record) (Record, bool, func(string) erro
 		return r, false, nil, err
 	}
 	res := &fix.Result{Sibling: c.Sibling, Report: c.Report, Media: c.Media}
-	if r.MemberPartial != nil {
-		res.Sibling = r.LocalPath // c names it on the pool's disk
-		r.MemberPartial = nil
+	if r.MemberPartial != nil && filepath.Dir(c.Sibling) != filepath.Dir(r.LocalPath) {
+		res.Sibling = r.LocalPath // a replace: c names it on the pool's disk
 	}
+	r.MemberPartial = nil
 	if w.leftoverOfPublish(r.JobID(), c) {
 		res.LeftoverPartial = c.Partial
 	}
@@ -1278,7 +1289,15 @@ func (w *Worker) ready(ctx context.Context) (Record, string, int64, work.Setting
 	}
 	// While the retention purge reads an undone copy whole on one library
 	// root, no fix starts there; a fix on another root may.
-	if pr := w.purgeRootNow(); pr != "" {
+	// The same while a replace after seeding reads a renumbered film and its copy.
+	for _, reading := range []struct{ root, what string }{
+		{w.purgeRootNow(), "the retention purge is reading an undone copy whole on this library root; the fix starts when it ends"},
+		{w.proofRootNow(), "an original that finished seeding and its copy are being read whole on this library root, before the copy replaces it; the fix starts when that ends"},
+	} {
+		pr, was := reading.root, pick
+		if pr == "" {
+			continue
+		}
 		onPurgeRoot := func(r Record) bool {
 			l, err := w.cfg.Locate(r.ServerPath)
 			if err != nil {
@@ -1287,8 +1306,20 @@ func (w *Worker) ready(ctx context.Context) (Record, string, int64, work.Setting
 			root, ok := rootOf(l, w.cfg.Roots)
 			return ok && root == pr
 		}
-		if rec, _ = nextWhere(recs, func(r Record) bool { return pick(r) && !onPurgeRoot(r) }); rec == nil {
-			return wait(WaitPurgeReading, "the retention purge is reading an undone copy whole on this library root; the fix starts when it ends", time.Time{})
+		pick = func(r Record) bool { return was(r) && !onPurgeRoot(r) }
+		if rec, _ = nextWhere(recs, pick); rec == nil {
+			return wait(WaitPurgeReading, reading.what, time.Time{})
+		}
+	}
+	if ws.LosslessConsent.Granted && !Lapsed(*rec, recs, now) {
+		// The queue runs in waves that fit: a fix without room waits and the
+		// next one that has it goes first.
+		room, first := w.roomCheck(ws, recs), rec
+		if why := room.short(*first); why != "" {
+			was := pick
+			if rec, _ = nextWhere(recs, func(r Record) bool { return was(r) && room.short(r) == "" }); rec == nil {
+				return wait(WaitSpace, why, time.Time{})
+			}
 		}
 	}
 	if Lapsed(*rec, recs, now) {
@@ -1590,6 +1621,9 @@ func (w *Worker) fail(rec Record, why string) {
 // approved says whether an approval is complete enough to act on.
 func approved(a *Approval) bool { return a != nil && !a.At.IsZero() && a.Loss != "" }
 
+// RootOf is the library root among roots that holds the local file.
+func RootOf(local string, roots []string) (string, bool) { return rootOf(local, roots) }
+
 func rootOf(local string, roots []string) (string, bool) {
 	best, bestLen := "", 0
 	for _, r := range roots {
@@ -1647,27 +1681,31 @@ func (w *Worker) runNext(ctx context.Context, rec Record, local string, size int
 	}
 	// A replace preset (only behind an open gate: placementFor refused it
 	// otherwise) publishes in the original's place by the journaled exchange,
-	// or side by side now and in its place once seeding has ended. The
-	// original's identity is read before the copy is made: the exchange
-	// displaces only that file. A keep-both-only remedy (the remux) is
-	// published side by side whatever the preset, and never later in the
-	// original's place. Nor is a copy on a pool that cannot replace this file as
-	// the library is set (way.beside). On a pool's disk (way.member) the original
-	// is found and read there, once the attempt runs (enterMember).
+	// at once or, for a film still seeding on a `wait for one link` library, side
+	// by side now and in its place once seeding has ended
+	// (placement.PublishMode). The original's identity is read before the copy
+	// is made: the exchange displaces only that file. A keep-both-only remedy
+	// (the remux) is published side by side whatever the preset, and never later
+	// in the original's place. Nor is a copy on a pool that cannot replace this
+	// file as the library is set (way.beside). On a pool's disk (way.member) the
+	// original is found and read there, once the attempt runs (enterMember).
 	var later *LaterReplace
 	var orig fsops.Identity
-	replace := way.member
-	if ps.Preset.IsReplace() && !keepBoth && way == (dispatch{}) {
-		mode, modeWhy := placement.PublishMode(ps.Preset)
+	replace := false
+	if ps.Preset.IsReplace() && !keepBoth && way.beside == "" {
 		if orig, err = w.cfg.Identify(local); err != nil {
 			w.fail(rec, "reading the original before the fix: "+err.Error())
 			return
 		}
-		switch mode {
-		case placement.Exchange:
+		var seen seedingRead
+		if ps.Preset == placement.WaitOneLink {
+			seen = w.readSeeding(w.askSeeding(ctx, local, orig.Size), local, orig)
+		}
+		switch mode, modeWhy := placement.PublishMode(ps.Preset, seen.fact, seen.links); {
+		case mode == placement.Exchange:
 			replace = true
-		case placement.PlaceBy:
-			later = &LaterReplace{Original: orig, Links: int(orig.Links), Note: modeWhy}
+		case mode == placement.PlaceBy:
+			later = &LaterReplace{Original: orig, Links: seen.links, Seeding: &seen.answer, Note: modeWhy}
 		default:
 			w.refuse(rec, modeWhy)
 			return
@@ -1705,6 +1743,9 @@ func (w *Worker) runNext(ctx context.Context, rec Record, local string, size int
 	if root, ok := rootOf(local, w.cfg.Roots); ok && root == w.purgeRoot {
 		w.mu.Unlock()
 		return // the purge began reading on this root meanwhile; ready waits for it
+	} else if ok && root == w.proofRoot {
+		w.mu.Unlock()
+		return // so did a replace after seeding
 	}
 	rec = cur
 	rec.Attempts++
@@ -1749,10 +1790,16 @@ func (w *Worker) runNext(ctx context.Context, rec Record, local string, size int
 	running := rec
 	// Written on the job's goroutine, read by settle after the job ended.
 	var verifiedOrig *fsops.Identity
+	// madeFrom is the original a waiting copy was made from, with its SHA-256;
+	// nil unless it was one still file from the reading before the attempt to the
+	// one after the copy was verified.
+	var madeFrom *fsops.Identity
+	from := func() *fsops.Identity { return madeFrom }
 	// Keep: a conversion stopped after its convert leaves its stream for the
 	// next attempt of this fix (fix.KeptDir), which reuses it only while the
 	// original, the recipe and the tools are the same.
-	job := fix.Job{ID: rec.JobID(), Keep: rec.ID, Recipe: recipeFor(rec.Remedy), Original: local, Label: ps.Label, Kind: rec.Kind, ScratchRoot: w.cfg.Scratch,
+	var job fix.Job
+	job = fix.Job{ID: rec.JobID(), Keep: rec.ID, Recipe: recipeFor(rec.Remedy), Original: local, Label: ps.Label, Kind: rec.Kind, ScratchRoot: w.cfg.Scratch,
 		Reserve: ws.ScratchReserve, Floor: max(ws.LibraryFloorBytes, ps.FloorBytes),
 		LearnedPeak: learned.PeakFactor, LearnedFixes: learned.Fixes,
 		ExpectSize: rec.AnalysedSize, ExpectModTime: rec.AnalysedModTime, SubtitleTrack: rec.SubtitleTrack,
@@ -1760,6 +1807,14 @@ func (w *Worker) runNext(ctx context.Context, rec Record, local string, size int
 			if recordOriginal {
 				id := w.originalStill(running.ID, local, orig)
 				verifiedOrig = &id
+				if later != nil && cand.OriginalHash != "" && id != (fsops.Identity{}) {
+					made := later.Original
+					made.FullHash = cand.OriginalHash
+					madeFrom = &made
+				}
+			}
+			if way.member && !replace { // the journal names this copy by the pool
+				cand.Sibling, cand.Partial = poolNameOf(cand.Sibling, job.Original, local), poolNameOf(cand.Partial, job.Original, local)
 			}
 			r := running
 			r.Candidate, r.VerifiedOriginal = &cand, verifiedOrig
@@ -1768,7 +1823,10 @@ func (w *Worker) runNext(ctx context.Context, rec Record, local string, size int
 			w.mu.Unlock()
 			return w.cfg.Store.SaveFix(r)
 		},
-		Publish: w.publish, Replace: replace, Logf: w.cfg.Logf}
+		Publish: w.publish, Replace: replace, HashOriginal: later != nil, Logf: w.cfg.Logf}
+	if later != nil {
+		job.Publish = w.publishWaiting(from)
+	}
 	if replace && !way.member {
 		job.Publish = w.publishReplace(orig)
 	}
@@ -1792,7 +1850,7 @@ func (w *Worker) runNext(ctx context.Context, rec Record, local string, size int
 		if way.member {
 			// On the job's goroutine: it may wait a cache period of the pool, and
 			// playback, a stop or the window closing must be able to end it.
-			leave, err := w.enterMember(jctx, &job, local)
+			leave, err := w.enterMember(jctx, &job, local, from)
 			if err != nil {
 				done <- outcome{err: err}
 				return

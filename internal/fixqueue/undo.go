@@ -16,6 +16,7 @@ package fixqueue
 // undo of more than one fix per call.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -258,7 +259,37 @@ func (w *Worker) undoStep(rec Record, pub swap.Record) (swap.Record, error) {
 			return swap.Record{}, fmt.Errorf("%w: the original's place is not known: %v", ErrNotUndoable, err)
 		}
 	}
+	pub.Via = diskFolderNow(pub)
 	return w.cfg.Swapper.UndoKeepBoth(pub.JobID+"-undo-"+w.cfg.NewID(), pub, filepath.Clean(source))
+}
+
+// findDiskFor bounds the search for a copy's disk folder in an undo.
+const findDiskFor = 30 * time.Second
+
+// diskFolderNow is the folder on the pool's disk that holds the copy pub
+// published there. A reboot can give a disk another device number, and then the
+// journaled folder is not recognised; it is found again through the pool, and
+// taken only when the copy there carries the token its publication journaled.
+// Otherwise the journaled folder stays, and the undo decides by it.
+func diskFolderNow(pub swap.Record) *swap.DiskFolder {
+	if pub.Via == nil || pub.NewFile.Token == "" {
+		return pub.Via
+	}
+	if id, err := identifyDir(pub.Via.Dir); err == nil && id == pub.Via.ID {
+		return pub.Via
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), findDiskFor)
+	defer cancel()
+	at, err := resolveMember(ctx, pub.Path, 0)
+	if err != nil || at.Member.Token != pub.NewFile.Token || !at.Member.SameContent(pub.NewFile) {
+		return pub.Via
+	}
+	dir := filepath.Dir(at.Path)
+	id, err := identifyDir(dir)
+	if err != nil {
+		return pub.Via
+	}
+	return &swap.DiskFolder{Dir: dir, ID: id}
 }
 
 // reflectUndo carries a replayed undo into the fix it undoes: a finished undo

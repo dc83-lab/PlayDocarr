@@ -107,7 +107,7 @@ func TestAnOpenComplaintHoldsUntilItIsDismissed(t *testing.T) {
 	rec, held := r.replacedOnDisk(j, "q4", nil)
 	r.passing(rec)
 	r.w.cfg.DeviceName = func(id string) string { return map[string]string{"dev1": "Living room"}[id] }
-	if c := heldItem(t, r.w, held); c.Reason != purge.HeldPurgeOff {
+	if c := heldItem(t, r.w, held); c.State != purge.Eligible {
 		t.Fatalf("before any complaint: %+v", c)
 	}
 	at := time.Date(2026, 12, 2, 20, 0, 0, 0, time.UTC)
@@ -135,7 +135,7 @@ func TestAnOpenComplaintHoldsUntilItIsDismissed(t *testing.T) {
 	if _, err := r.w.DismissComplaint(rec.ID, two.ID, "owner", ""); err != nil {
 		t.Fatal(err)
 	}
-	if c := heldItem(t, r.w, held); c.State != purge.Kept || c.Reason != purge.HeldPurgeOff {
+	if c := heldItem(t, r.w, held); c.State != purge.Eligible {
 		t.Errorf("none left: %+v", c)
 	}
 }
@@ -157,11 +157,11 @@ func TestADismissalReleasesNothingElse(t *testing.T) {
 	if !reflect.DeepEqual(got, before) {
 		t.Errorf("the record changed:\n%+v\nwas\n%+v", got, before)
 	}
-	if c := heldItem(t, r.w, held); c.State != purge.Kept || !strings.HasPrefix(c.Reason, purge.KindsNotRead) {
+	if c := heldItem(t, r.w, held); c.State != purge.Waiting || c.Reason != purge.KindsNotRead {
 		t.Errorf("kinds not confirmed: %+v", c)
 	}
 	r.w.cfg.KindsConfirmed = func(Record) (bool, string) { return true, "" }
-	if c := heldItem(t, r.w, held); c.State != purge.Kept || !strings.HasPrefix(c.Reason, purge.NotSeenSinceReplace) {
+	if c := heldItem(t, r.w, held); c.State != purge.Waiting || c.Reason != purge.NotSeenSinceReplace {
 		t.Errorf("never seen: %+v", c)
 	}
 
@@ -216,7 +216,7 @@ func TestAFailedTestStoredWithoutAComplaint(t *testing.T) {
 	if got.CanaryStatus() != CanaryFailed {
 		t.Errorf("the test's answer became %s", got.CanaryStatus())
 	}
-	if c := heldItem(t, r.w, held); c.State != purge.Kept || c.Reason != purge.HeldPurgeOff {
+	if c := heldItem(t, r.w, held); c.State != purge.Eligible {
 		t.Errorf("released: %+v", c)
 	}
 	if _, err := r.w.DismissComplaint(rec.ID, id, "owner", ""); !errors.Is(err, ErrComplaintClosed) {

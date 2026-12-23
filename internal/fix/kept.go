@@ -47,6 +47,19 @@ func KeptDir(scratchRoot, key string) (string, error) {
 	return filepath.Join(scratchRoot, KeptDirPrefix+key), nil
 }
 
+// KeptBytes is what the kept folder of the fix key holds now, 0 with none. The
+// fix's next attempt reuses or removes it, so it is not in that attempt's way.
+func KeptBytes(scratchRoot, key string) int64 {
+	dir, err := KeptDir(scratchRoot, key)
+	if err != nil || scratchRoot == "" {
+		return 0
+	}
+	if _, err := os.Lstat(dir); err != nil {
+		return 0
+	}
+	return treeBytes(dir)
+}
+
 const (
 	keptStreamName   = "video.hevc"
 	keptManifestName = "manifest.json"
@@ -73,6 +86,10 @@ func stampOf(path string) (originalStamp, error) {
 	if err != nil {
 		return originalStamp{}, err
 	}
+	return stampOfInfo(fi)
+}
+
+func stampOfInfo(fi os.FileInfo) (originalStamp, error) {
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	if !ok {
 		return originalStamp{}, errNoStamp

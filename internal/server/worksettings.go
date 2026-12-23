@@ -71,12 +71,19 @@ func (s *Server) loadDoc(key string, v any) (bool, error) {
 	return true, json.Unmarshal([]byte(raw), v)
 }
 
-func (s *Server) saveDoc(key string, v any) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
+func (s *Server) saveDoc(key string, v any) error { return s.saveDocs(map[string]any{key: v}) }
+
+// saveDocs stores several documents, all or none.
+func (s *Server) saveDocs(docs map[string]any) error {
+	kv := make(map[string]string, len(docs))
+	for key, v := range docs {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		kv[key] = string(b)
 	}
-	return s.cfg.Prefs.SetSettings(map[string]string{key: string(b)})
+	return s.cfg.Prefs.SetSettings(kv)
 }
 
 // WorkSettings returns the work settings in force: the saved ones, or the
@@ -112,7 +119,7 @@ func zoneName(loc *time.Location) string {
 }
 
 var placementFields = map[string]bool{"preset": true, "shared_path": true, "floor_bytes": true, "retention_days": true, "label": true,
-	"choice": true, "keep_original_days": true}
+	"choice": true, "replace_when": true, "keep_original_days": true}
 
 func invalidSettings(w http.ResponseWriter, err error) {
 	var fe *work.FieldError
@@ -257,10 +264,13 @@ func (s *Server) libraryRoots() []string {
 }
 
 // PlacementSettings returns one library's placement settings in force: the
-// saved ones, or the defaults.
+// saved ones as they act (placement.Settings.Settled), or the defaults.
 func (s *Server) PlacementSettings(root string) (placement.Settings, bool, error) {
 	ps := placement.Defaults()
 	saved, err := s.loadDoc(settingPlacementPrefix+filepath.Clean(root), &ps)
+	if replaceEnabled() {
+		ps = ps.Settled()
+	}
 	return ps, saved, err
 }
 
@@ -277,10 +287,17 @@ func (s *Server) libraryView(root string) (map[string]any, error) {
 	if probed {
 		probe = &rec
 	}
-	// The replace gate is closed in every release so far (decision
-	// 2026-11-21-seeding-presets); the cleanup-tool measurement is
-	// cleanerMeasurementPassed.
-	v := map[string]any{"id": LibraryID(root), "root": root, "saved": saved, "settings": ps,
+	ws, _, err := s.WorkSettings()
+	if err != nil {
+		return nil, err
+	}
+	card, err := s.consentCard()
+	if err != nil {
+		return nil, err
+	}
+	// The recommended preset depends on the replace gate and on
+	// cleanerMeasurementPassed (decision 2026-11-21-seeding-presets).
+	v := map[string]any{"id": LibraryID(root), "root": root, "saved": saved, "settings": ps, "delete_waits": card.deleteWaits(ws, ps), "undone_copies_purge": card.purgeConsent(ws, ps).UndoneCopies,
 		"recommended": placement.Recommended(replaceEnabled(), cleanerMeasurementPassed),
 		"probe":       probe, "allowed_presets": allowedPresets(probe, ps)}
 	if md := memberDiskView(probe, ps); md != nil {
@@ -288,6 +305,8 @@ func (s *Server) libraryView(root string) (map[string]any, error) {
 	}
 	if note := sideBySideNote(probe, ps); note != "" {
 		v["placement_note"] = note
+	} else if ps.ReplaceUnconfirmed {
+		v["placement_note"] = placement.ReplaceUnconfirmedNote
 	}
 	return v, nil
 }
@@ -372,6 +391,9 @@ func (s *Server) putPlacementSettings(w http.ResponseWriter, r *http.Request) {
 func (s *Server) savePlacement(w http.ResponseWriter, r *http.Request, root string, prev, ps placement.Settings, chosen bool) bool {
 	ps.Label = strings.TrimSpace(ps.Label)
 	ps = ps.StampConsent(prev, s.now()).StampAudioApproval(prev, s.now()).StampMemberDisk(prev, s.now())
+	if replaceEnabled() { // chosen while the gate is shut, it is confirmed once it opens
+		ps = ps.StampReplace(prev, s.now())
+	}
 	if !s.actor(r).Person() {
 		var fields []string
 		if ps.RetentionDays != prev.RetentionDays {

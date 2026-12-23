@@ -22,8 +22,12 @@ func TestUIConnectionCards(t *testing.T) {
 	block := connectionsBlock(t, get(t, s.URL, "/app.js"))
 	mustContain(t, "Connections", block,
 		// Add one of each kind; a new card starts with the rescan on and the hint off.
-		"data-addarr=\"${k}\"", ">Add ${ARRNAME[k]}</button>", "arrCardHTML({kind: S.arrAdding, rescan_after_fix: true})",
-		`data-f="kind"`, `data-f="name"`, `data-f="url"`, `data-f="map"`,
+		"data-addarr=\"${k}\"", ">Connect ${mine.length ? 'another ' : ''}${ARRNAME[k]}</button>", "arrCardHTML({kind: S.arrAdding, rescan_after_fix: true})",
+		// Each app has its own block; a card's kind is fixed there and never switched on a saved entry.
+		"const mine = list.filter(a => a.kind === k);", `data-kind="${esc(kind)}"`, "kind = card.dataset.kind",
+		// Connected or not is said at a glance, and the answer lands on the card itself.
+		"✓ Connected</span>", "Not answering</span>", "✓ Connected to ${nm}", "[data-arrnote]`]", "'#qnote'", "'Not saved. ' + e.message",
+		`data-f="name"`, `data-f="url"`, `data-f="map"`,
 		// The key is never shown back: a password field, empty, with "saved" said by the chip.
 		`<input id="ay-${esc(key)}" data-f="key" type="password" autocomplete="new-password" placeholder="${a.api_key_set ? 'saved — leave empty to keep it' : 'paste it here'}">`,
 		"Settings → General → Security.",
@@ -43,7 +47,7 @@ func TestUIConnectionCards(t *testing.T) {
 		">Test and save</button>", "data-arrdel", "data-arrcancel", "Remove — press again",
 		// The last check: time, ok or the code; and the last import hint.
 		"`Last check ${esc(when(c.at))}: `", "<span class=\"ok\">ok</span>", "esc(c.code || 'failed')",
-		"Last import hint ${esc(when(h.at))}", "hintLine(a.last_hint)", "connCheckLine(a.last_check)", "connCheckLine(q.last_check)",
+		"Last import hint ${esc(when(h.at))}", "hintLine(a.last_hint)", "connRow(a.name || nm, a.last_check, a.url)", "connRow('qBittorrent', q.last_check, q.url)",
 		// qBittorrent: address, the way it signs in, hold while seeding; read only.
 		`<input id="qurl" autocomplete="off" placeholder="http://qbittorrent:8080"`, `<select id="qauth">`,
 		`<div data-qauth="password">`, `<div data-qauth="api_key">`, `<input id="qpass" type="password" autocomplete="new-password"`,
@@ -57,6 +61,9 @@ func TestUIConnectionCards(t *testing.T) {
 		// Saving one card sends the others by id alone, so their saved fields stay.
 		"(cv.arr || []).map(a => a.id === id ? Object.assign({id}, form()) : {id: a.id})",
 	)
+	if strings.Contains(block, `data-f="kind"`) {
+		t.Error("a card can switch between Radarr and Sonarr again")
+	}
 	// Only the owner changes them, as the media-server card.
 	if n := strings.Count(block, "off = settingsOff()"); n < 3 {
 		t.Errorf("settingsOff() rules %d of the connection cards, want 3", n)
@@ -101,8 +108,7 @@ func TestUIConnectionFieldsMatchAPI(t *testing.T) {
 	}
 }
 
-// The set-up wizard and Home's checklist point to the cards, optional, right
-// after the device; Help says what each connection does and does not do.
+// The set-up wizard points to the cards, optional, right after the device; Help says what each connection does and does not do.
 func TestUIConnectionsWizardAndHelp(t *testing.T) {
 	s := srv("")
 	defer s.Close()
@@ -111,8 +117,7 @@ func TestUIConnectionsWizardAndHelp(t *testing.T) {
 	mustContain(t, "wizDevice", dev, "${WIZ_ARR}")
 	mustContain(t, "app.js", js,
 		"Optional: if you use Radarr, Sonarr or qBittorrent, connect them in <a href=\"#/settings?a=s-arr\">Settings → Connections</a>, now or later.",
-		// Home's checklist: an optional row right after "Device named", read by the owner only.
-		"steps.splice(2, 0, [names.length > 0, 'Radarr, Sonarr, qBittorrent',", "'#/settings?a=s-arr', true]);",
+		// Read by the owner only, for Home's prompt.
 		"owner ? api('/settings/connections') : null", "conns: val(cn)",
 	)
 	help := slice(t, js, "screens.help = async v => {", "\n};\n")

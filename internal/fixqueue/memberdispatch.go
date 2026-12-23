@@ -25,7 +25,7 @@ import (
 // zero value is the ordinary way: what the preset says, on the library's own
 // filesystem.
 type dispatch struct {
-	member bool   // the exchange, on the pool's disk that holds the file
+	member bool   // on the pool's disk that holds the file
 	beside string // set: side by side for good, and why
 }
 
@@ -72,9 +72,11 @@ var errNotOnOneDisk = errors.New("the film was left untouched: it cannot be repl
 
 // enterMember turns job, planned on the pool's path local, into a job on the
 // disk that holds the file: it finds that disk, pins the film's folder there
-// and sets the publisher. The caller calls done once the job has ended. It
+// and sets the publisher (the exchange, or for a copy that replaces its original
+// after seeding the publish beside it, with what publishWaiting's from vouches for).
+// The caller calls done once the job has ended. It
 // waits one cache period of the pool, until ctx ends at most. It writes nothing.
-func (w *Worker) enterMember(ctx context.Context, job *fix.Job, local string) (done func(), err error) {
+func (w *Worker) enterMember(ctx context.Context, job *fix.Job, local string, from func() *fsops.Identity) (done func(), err error) {
 	no := func(err error) (func(), error) {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -97,19 +99,31 @@ func (w *Worker) enterMember(ctx context.Context, job *fix.Job, local string) (d
 	}
 	job.Original = mf.Path
 	job.Member = &fix.MemberJob{PoolOriginal: local, Pin: pin}
-	job.Publish = w.publishReplaceOnMember(mf.Member, local,
-		swap.MemberRoute{PoolDir: filepath.Dir(local), Branch: mf.Branch, DirID: id, PoolOriginal: mf.Pool})
+	if job.Replace {
+		job.Publish = w.publishReplaceOnMember(mf.Member, local,
+			swap.MemberRoute{PoolDir: filepath.Dir(local), Branch: mf.Branch, DirID: id, PoolOriginal: mf.Pool})
+	} else {
+		job.Publish = w.publishBesideOnMember(filepath.Dir(local), swap.DiskFolder{Dir: dir, ID: id}, from)
+	}
 	return func() { _ = unpin() }, nil
 }
 
 // inPool names the result of an attempt on a pool's disk as the library knows
-// it: the published copy is the film's own name through the pool. What the
-// journal says of it (noteReplaced, placeOriginal) is named so already.
+// it: the published copy, and a partial name left of it, are in the film's folder
+// through the pool. What the journal says of it (noteReplaced, placeOriginal) is
+// named so already.
 func inPool(res fix.Result, onDisk, local string) fix.Result {
-	if res.Sibling == onDisk {
-		res.Sibling = local
-	}
+	res.Sibling, res.LeftoverPartial = poolNameOf(res.Sibling, onDisk, local), poolNameOf(res.LeftoverPartial, onDisk, local)
 	return res
+}
+
+// poolNameOf is the pool's name of a file beside the film, which is onDisk on its
+// disk and local through the pool. Any other name stays.
+func poolNameOf(name, onDisk, local string) string {
+	if name == "" || filepath.Dir(name) != filepath.Dir(onDisk) {
+		return name
+	}
+	return filepath.Join(filepath.Dir(local), filepath.Base(name))
 }
 
 // diskOf is the pool's disk a journaled job ran on, "" for any other.

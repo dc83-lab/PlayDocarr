@@ -16,12 +16,11 @@ import (
 
 // heldOriginalPurgeOn is the switch for the automatic purge of held
 // originals. Off, every held original stays Kept even when every rule below
-// passes. The wider playback watcher the decision's item 6 asks for is built
-// (part 2 of the decision's work); this switch and swap's heldOriginalUnlinkOn
-// still stay off until a separate decision the owner sees turns them on
-// together (docs/decisions/2026-12-18-held-original-purge-evidence.md). A var only so
-// the tests can judge the rules with it on; nothing else sets it.
-var heldOriginalPurgeOn = false
+// passes. On since 1.1 (owner 2026-12-22), together with swap's
+// heldOriginalUnlinkOn and the replace gate
+// (docs/decisions/2026-12-18-held-original-purge-evidence.md). A var only so
+// the tests can judge the rules with it off; nothing else sets it.
+var heldOriginalPurgeOn = true
 
 // HeldOriginalPurgeOn: the service deletes held originals by itself.
 func HeldOriginalPurgeOn() bool { return heldOriginalPurgeOn }
@@ -167,6 +166,8 @@ func (p *planner) judgeRead(held Candidate, pub swap.Record, f *Fix, read HeldRe
 		return p.switched(p.present(held, Waiting, heldAgeWhy(pub, days, held.EligibleAt)))
 	case !ok:
 		return p.switched(p.present(held, Waiting, why))
+	case f.TestOpen:
+		return p.switched(p.present(held, Waiting, TestNotAnswered))
 	case !f.SeenDirectPlay:
 		return p.switched(p.present(held, Waiting, NotSeenSinceReplace))
 	case days == 0:

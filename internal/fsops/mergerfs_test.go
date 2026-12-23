@@ -3,6 +3,7 @@ package fsops
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,9 +42,10 @@ type poolRig struct {
 	mounts      []MountEntry
 	caps        map[string]Capabilities // by disk; full support by default
 	token       error
-	exchangeErr error    // how the pool's own exchange trial ended
-	probed      []string // folders a trial ran in
-	asked       []string // files whose attributes were read
+	probeErr    map[string]error // by folder: its trial cannot run
+	exchangeErr error            // how the pool's own exchange trial ended
+	probed      []string         // folders a trial ran in
+	asked       []string         // files whose attributes were read
 }
 
 func newPoolRig(t *testing.T) *poolRig {
@@ -90,6 +92,9 @@ func (r *poolRig) run() *MemberProbe {
 		},
 		probe: func(dir string) (Capabilities, error) {
 			r.probed = append(r.probed, dir)
+			if err := r.probeErr[dir]; err != nil {
+				return Capabilities{}, err
+			}
 			for d, c := range r.caps {
 				if underMount(dir, d) {
 					return c, nil
@@ -247,6 +252,30 @@ func TestProbeMembersRefusesFailedTrials(t *testing.T) {
 	r = newPoolRig(t)
 	r.token = errors.New("operation not supported")
 	r.refused(t, "extended attributes", true)
+}
+
+// The pool's own reason, the only one the page shows, names the disk and says
+// what to do about a disk that has no folder of the library yet.
+func TestProbeMembersNamesTheDiskAndTheMissingFolder(t *testing.T) {
+	denied := fmt.Errorf("probe: cannot create scratch directory: %w", &fs.PathError{Op: "mkdir", Path: "x", Err: fs.ErrPermission})
+	r := newPoolRig(t)
+	r.probeErr = map[string]error{r.disks[1]: denied}
+	p := r.refused(t, "", true)
+	for _, want := range []string{"1 of 2 disks", r.disks[1] + ": the library has no folder", "create " + filepath.Join(r.disks[1], "films")} {
+		if !strings.Contains(p.Reason, want) {
+			t.Errorf("no %q in %q", want, p.Reason)
+		}
+	}
+	if strings.Contains(p.Reason, r.disks[0]) {
+		t.Errorf("names the good disk: %q", p.Reason)
+	}
+	// The library's own folder, not writable: that is said, not a missing folder.
+	r = newPoolRig(t)
+	own := filepath.Join(r.disks[0], "films")
+	r.probeErr = map[string]error{own: denied}
+	if p := r.refused(t, "", true); !strings.Contains(p.Reason, "the trial in "+own) || strings.Contains(p.Reason, "no folder") {
+		t.Errorf("%q", p.Reason)
+	}
 }
 
 func TestProbeMembersRefusesAnUnclearPoolAnswer(t *testing.T) {

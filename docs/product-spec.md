@@ -13,9 +13,10 @@ You name the device you watch on. The service finds every file in your library t
 cannot play directly (so the media server would have to transcode it), says why and on what
 evidence, and fixes it with the least lossy action available — advice first, then lossless
 rewrites, lossy rewrites only with your approval — while nobody is watching. It never makes your
-library smaller and never overwrites or deletes a library file; the only deletion is the retention
-purge (§2.9), which you start yourself: of the service's own copies you undid, after the retention
-days, and later of an original you kept, after the rules in §2.9 say it is safe.
+library smaller and never overwrites a library file. The only deletion is the retention purge (§2.9),
+which you start yourself or agree to in advance for a library: of the service's own copies you undid,
+after the retention days, and of an original whose copy took its place, once the rules in §2.9 say it
+is safe or you ask for it.
 
 ## 2. Functions
 
@@ -181,9 +182,9 @@ The operator guide lists the routes, roles and refusal codes.
 ### 2.7 Fix primitives — first one *Built v0.5*, in this order
 | Primitive | Loss | Status |
 |---|---|---|
-| Dolby Vision 7 MEL → 8.1 | none | Built v0.5, keep-both only |
-| Dolby Vision 7 FEL → 8.1 | lossy | Built v0.5.5, keep-both only, per-file approval. The enhancement layer is not saved beside: in keep-both the original stays untouched, so nothing needs restoring. Saving it beside comes with replace, which stays off. |
-| HDR10+ → HDR10 (remedy `hdr10plus_to_hdr10`) | none: every picture bit and the HDR10 static metadata stay; only the HDR10+ dynamic metadata goes | Built, keep-both only, **on by default** since its copy direct-played on a real device (2026-12-07); `PLAYDOCARR_HDR10PLUS_FIX=off` turns it off, and it needs `hdr10plus_tool`. For a plain HDR10+ file (no Dolby Vision) on a player whose profile refuses `HDR10Plus` but not `HDR10`: the report's `hdr_range_type` finding then offers it as lossless, otherwise it stays report-only. Takes Matroska with one HEVC video track first, constant frame rate, no Dolby Vision configuration, and HDR10+ found by file analysis. The copy's video track header gets the original's colour description (matrix, range, transfer, primaries) and its mastering-display and content-light-level values as mkvmerge track options, so values the original keeps only in its Matroska track header, not in the stream, are kept too; each value is read field by field from the original's probe and from its track header (mkvmerge's identification, which also shows what ffprobe cannot: MaxCLL without MaxFALL, a mastering block with luminance only) and validated (a known colour code, a chromaticity in 0–1, a luminance up to 10 000 cd/m² with the minimum below the maximum, a 16-bit light level); an unknown or out-of-range value, or one the probe and the header give differently, is not passed, leaving the check to decide. Verified: a picture digest that ignores only HDR10+ SEI messages is equal, the copy carries no HDR10+ message, keeps `smpte2084`, the original's primaries and matrix, and every colour code, mastering-display and content-light-level field the original carries — in its probe or its track header — present and equal in the copy (chromaticities within 0.00001, luminance within 0.00005 cd/m², codes and light levels exact); a field the original carries but gives two ways or cannot read refuses the copy with the values named, a field the original lacks is not required and, when the copy has it, is named in the check's detail; plus the shared checks below. While off (or while `hdr10plus_tool` is missing), `GET /fixes` lists it under `worker.remedies_off` with the reason, the finding is report only and says that this fix cannot run on this server now, no file is analysed or awaited for it, no plan holds it, and a request for it is refused `remedy_off` with that reason. |
+| Dolby Vision 7 MEL → 8.1 | none | Built v0.5; may replace the original (unreleased, 1.1) |
+| Dolby Vision 7 FEL → 8.1 | lossy | Built v0.5.5, per-file approval; may replace the original (unreleased, 1.1). The enhancement layer is not saved beside: with keep both the original stays untouched; with replace it can be restored only while the original is held, and the approval says so (*Lossy approval*, §2.9). |
+| HDR10+ → HDR10 (remedy `hdr10plus_to_hdr10`) | none: every picture bit and the HDR10 static metadata stay; only the HDR10+ dynamic metadata goes | Built; may replace the original (unreleased, 1.1); **on by default** since its copy direct-played on a real device (2026-12-07); `PLAYDOCARR_HDR10PLUS_FIX=off` turns it off, and it needs `hdr10plus_tool`. For a plain HDR10+ file (no Dolby Vision) on a player whose profile refuses `HDR10Plus` but not `HDR10`: the report's `hdr_range_type` finding then offers it as lossless, otherwise it stays report-only. Takes Matroska with one HEVC video track first, constant frame rate, no Dolby Vision configuration, and HDR10+ found by file analysis. The copy's video track header gets the original's colour description (matrix, range, transfer, primaries) and its mastering-display and content-light-level values as mkvmerge track options, so values the original keeps only in its Matroska track header, not in the stream, are kept too; each value is read field by field from the original's probe and from its track header (mkvmerge's identification, which also shows what ffprobe cannot: MaxCLL without MaxFALL, a mastering block with luminance only) and validated (a known colour code, a chromaticity in 0–1, a luminance up to 10 000 cd/m² with the minimum below the maximum, a 16-bit light level); an unknown or out-of-range value, or one the probe and the header give differently, is not passed, leaving the check to decide. Verified: a picture digest that ignores only HDR10+ SEI messages is equal, the copy carries no HDR10+ message, keeps `smpte2084`, the original's primaries and matrix, and every colour code, mastering-display and content-light-level field the original carries — in its probe or its track header — present and equal in the copy (chromaticities within 0.00001, luminance within 0.00005 cd/m², codes and light levels exact); a field the original carries but gives two ways or cannot read refuses the copy with the values named, a field the original lacks is not required and, when the copy has it, is named in the check's detail; plus the shared checks below. While off (or while `hdr10plus_tool` is missing), `GET /fixes` lists it under `worker.remedies_off` with the reason, the finding is report only and says that this fix cannot run on this server now, no file is analysed or awaited for it, no plan holds it, and a request for it is refused `remedy_off` with that reason. |
 | Container remux to MKV (remedy `remux_to_mkv`) | none: every stream copied bit for bit; only the file type changes | Built, keep-both only, **on by default** (`PLAYDOCARR_REMUX_FIX=off` turns it off) since its copy direct-played on a real device where the M2TS original did not (2026-12-11). For a file whose only finding that stops direct play (or is unknown) is `container`, on a profile that lists `mkv`: that finding then offers it as lossless (action `remux_container`); with any other blocking finding, or a profile without `mkv`, it stays report-only and says why. The same holds when the evidence names another cause: a Jellyfin answer for the file, or a playback of it under that player's own newest app version (each player is judged by the newest app version it played this file with, so a newer app on another player hides nothing; an older version of the same player is stale; a playback only under an app version the player has since replaced still counts, which only withholds a copy), that was not direct and gives any transcode reason besides `ContainerNotSupported` makes the finding report-only in the report (never advice; a fix asked for it is refused `not_lossless`), and when such evidence appears only after the report, refuses a fix asked for later (`needs_evidence`) — forecasts on or off (`diagnose.OtherCause`, the one rule). A remux file analysis (kind `remux`, ffprobe only) answers first whether the source may be remuxed. Sources proved end to end on real files: MPEG-TS (`.ts`, `.m2ts`), the MP4/QuickTime family and AVI; any other container, a file already in Matroska, a file without a video picture track and a file with a stream Matroska would drop (a data stream) are refused before anything is written. Verified: the stream-copy identity check below (every stream pair, the stream set, tracks, chapters, duration, every timeline, the Dolby Vision and HDR10 records) plus equal decoded-picture hashes at the five sample points. The copy is always written beside the original as `.mkv`, never in its place, whatever the library's originals choice. While off, `GET /fixes` lists it under `worker.remedies_off` with the reason and a request for it is refused. An MP4 target for a device without Matroska is not offered. |
 | Add a compatible audio track (remedy `add_eac3_track`) | additive: every original stream copied bit for bit; one E-AC-3 track is newly encoded and added | Built, keep-both only, **on by default** (`PLAYDOCARR_AUDIO_FIX=off` turns it off; owner 2026-12-12), approved per library (that approval is off by default). Answers the `audio_codec` finding (no audio track in a format the profile's `audio_codecs` lists) only when it is the file's only finding that stops direct play (or is unknown), the profile lists `eac3` (not under `not_known`) and `mkv`, the file is Matroska and the track the diagnosis judged (the default track, else the first) is DTS (any profile: core, DTS-HD MA, DTS:X) or TrueHD (with or without Atmos; the decoder gives the bed); the finding then carries remedy additive and action `add_compatible_audio_track`, otherwise it stays report-only and its explanation names the one reason. A file that already has a playable track keeps the advice finding `audio_default_track`. The single-cause evidence rule of the remux holds (`AudioCodecNotSupported`), plus one more: a playback that was not direct and lists no reasons (Plex never lists them) counts as naming another cause when its stream flags say the video was converted or the audio was played unchanged. What is encoded: one track, by ffmpeg's built-in `eac3` encoder (no new tool), from the judged track; its layout when the encoder takes it, more than six channels (7.1 TrueHD) downmixed to 5.1(side), an unnamed or other layout refused; 48, 44.1 or 32 kHz kept, any other rate made 48 kHz; 640 kb/s for three to six channels, 256 kb/s stereo, 128 kb/s mono — enumerated Go constants, never from data. The new track takes the source track's language, is titled `E-AC-3 <layout> (from DTS|TrueHD)` and **becomes the default track** (the source track's default flag is cleared, so the device picks the new one by itself; every other flag, tag and stream stays, and the original track can still be chosen in the player). Stream order: every original stream except attachments, then the new track, then the attachments. An `audio` file analysis (ffprobe only) answers first whether the file can take the track. Verified: (a) every original stream by the stream-copy identity check below, with exactly one copy stream set aside as the added track and the cleared default flag the one allowed difference; (b) the added track's codec, layout, channel count, sample rate, default flag and language, its first timestamp and its last packet's end within one E-AC-3 frame (1536 samples) of the source track's; (c) decoded sound at the five sample points — the source decoded and downmixed to the target layout by the same decoder: at least three points must carry sound (above −60 dBFS) or the copy is refused as unprovable, each channel within 3 dB RMS of the source, the best lag of the mono sums at most 10 ms, silence where the source is silent; (d) equal decoded-picture hashes at the five points; never the tool's exit status. Refused before anything is written: any other container or codec, a layout the encoder does not take. It runs only in a library whose owner-only setting *Add compatible audio tracks* (`add_audio_tracks`) is on — checked when offered, when queued (`library_not_approved`) and again when the fix starts — and only when the ffmpeg in use lists the `eac3` encoder. That setting is the approval of every film in the library (owner, decision `2026-12-12-added-track-approved-per-library`); no film needs one of its own: a plan item of class `additive` says what it adds (`adds`) and is approved as a lossless one is, by the server under the standing rules or by the plan's own approval; in a library not approved it waits with the reason `library_not_approved` and goes on once the library is approved; a report-wide request queues it, and `approve_lossy` has no part in it. Always written beside the original as `.mkv`, never in its place, whatever the library's originals choice; "delete original" is never offered for it. While off, `GET /fixes` lists it under `worker.remedies_off` with the reason, the finding is report only and says so, and nothing is analysed or awaited for it. An AC-3 track (for a profile that lists `ac3` but not `eac3` — the shipped Emby and Plex ones) is not offered in this version. |
 | SRT subtitles beside the film (remedy `srt_sidecar`) | lossy: the subtitles' styling (positions, fonts, colours, karaoke effects) goes; the text and timing of every line stay, and the film is not touched | Built, **off by default** (`PLAYDOCARR_SRT_FIX=on`) (decision `2026-12-11-srt-sidecar-when-offered`; kept off by default after the live check, owner 2026-12-15). Answers the `subtitle_burn_in` finding: the profile lists under `subtitle_burn_in` the subtitle formats its app shows only by burning them into the picture (`ass`, `ssa`), and a file whose delivered track (the first forced one, else the first default one) is in one of them — or whose observed or forecast transcode names the subtitle format — gets the finding. A transcode whose playback named its subtitle track is that track's (`subtitle_track`, by the stream's number inside the film; files beside the film are not counted), and only for the file it played: a playback last seen before the file was modified names no track. One that names no track is pinned to the delivered ASS/SSA track, or to the file's only one when no other track that is not SRT could have caused it; otherwise the finding is report-only, says why and lists the film's own ASS/SSA tracks (`subtitle_choices`). The owner picks one (`PUT /settings/subtitle-tracks/{id}`, the Library page, `playdocarr subtitle pick`; never an agent), and the finding, the analysis, the approval's `loss` and the fix are then for that track; the pick is kept with the file's size, modification time and streams, counts only while they are the same and is dropped by the next report once they differ. Plex gives no transcode reasons, so there neither a playback's track nor a pick applies: only the delivered track counts. The finding is advice when the file already has an SRT track in the same language with the same forced flag (pick it; two tracks without a language match only when the SRT is this service's own `<film>.und[.forced].srt`; an SRT this service made counts only for the track it was made from), report-only when the track is a separate file or when this service's SRT from another track of that language and forced flag is beside the film (until that fix is undone: both files would have one name), and otherwise remedy lossy with action `make_srt_sidecar`. A `subtitle` file analysis (ffprobe only) answers first whether the file has a track an SRT may be made from; it does not read the words. It refuses a file with no ASS/SSA track, several with none delivered, an unreadable language tag or a timeline that does not start at zero (`subtitle_refusal`). What is written: one SRT file by ffmpeg from the source track (the one a playback or the owner's pick named, else the delivered ASS/SSA track, else the only one), named `<original base>.<language>[.forced].srt` beside the film (`und` without a language tag), at most 32 MiB, which is what it counts toward the nightly limit. Verified against the track's own events (read from the track's packets by ffprobe, not decoded): the cues, in the file's own order and none starting before the one ahead of it, pair one to one with the events that show words in time order, each cue within 1 ms of its event at both ends, the same words line for line; never the tool's exit status. A track whose words ffmpeg cannot carry faithfully (brace comments, `\h`, drawings: it writes them out as text) fails that check, and the SRT is deleted, never offered. Published through the same journal as a keep-both copy (`RENAME_NOREPLACE` or a link), **never over an existing file**: if the name is taken (a person may have put an SRT there) the fix is refused with that reason and nothing is written; it is never a replace. Undo and the retention purge treat it as a keep-both copy. Each film needs a person's approval: a plan item of class `lossy` whose `loss` names the styling; the direct route needs `approve_lossy`. While off, `GET /fixes` lists it under `worker.remedies_off` with the reason, the finding is report only and says so, and nothing is analysed or awaited for it. |
@@ -214,23 +215,23 @@ Matroska target only; its picture check reads each file's samples from that file
 MPEG-TS rarely starts at zero and a remux does. Nothing uses the MP4 target yet.
 
 ### 2.8 Placing the result — core *Built v0.1*, keep-both wired *Built v0.5*, root probe v2 *Built (unreleased)*
-- **Keep both** (default where replace is not proven): the fixed file is placed next to the
+- **Keep both**: the fixed file is placed next to the
   original under a name the media server can group, with no quality words, so a library manager
   never treats it as an upgrade (measured with Radarr, 2026-11-20). Caveat measured 2026-11-21:
   Jellyfin shows the copy as a *second item*, not a version, when the original's name does not
   follow `<folder> - <label>`.
 - **Replace**: only through an atomic name exchange (`renameat2` EXCHANGE), only where a trial
-  exchange in the same folder passed, and disabled in every release until the acceptance test
-  passes in CI and the live gate runs pass and the owner opens it. Pooled filesystems (mergerfs)
+  exchange in the same folder passed, and only in a library whose owner chose it. On since 1.1
+  (owner 2026-12-22; `placement.ReplaceGateOpen`). Pooled filesystems (mergerfs)
   refuse the exchange (measured) — keep-both there, unless the owner opted in to the pool's disk
-  (§2.11). *Built (unreleased), behind the shut gate:* a fix
+  (§2.11). *Built (unreleased, 1.1):* a fix
   on a replace preset publishes by the journaled exchange — the verified copy takes the original's
   name and the original moves to a held hidden name beside it (`.<name>.dpd-original-<job>`, also
   for `replace, keep seeding`: no `.dpd/` folder, decision 2026-12-18 O8, after the cleanup-tool
   measurement M1 passed with this name; a name too long for the filesystem is cut at its end, and a
   replace for which no hidden name fits is refused before anything moves); the undo exchanges them
   back while the original is held. Tested on fakes and, under the `acceptance` build tag, on real ext4, xfs and
-  btrfs; the shipped gate is a constant, opened in tests only by an unexported hook.
+  btrfs; the shipped gate is a constant, shut in tests only by an unexported hook.
 - **Report only**: never places anything.
 - **Copy check** — *Built (unreleased), with forecasts on*, read-only
   (`docs/decisions/2026-11-29-v1-scope-after-the-rig.md`, item 4). Before a copy is queued, the HDR format it would have is
@@ -244,9 +245,9 @@ MPEG-TS rarely starts at zero and a remux does. Nothing uses the MP4 target yet.
   rename without replace, link(2), exchange, and exchange into its own `.dpd/` folder, each
   reported apart; the filesystem's name is shown, never used. Keep-both is allowed where rename
   without replace or link(2) works, report-only where both fail; the fix engine decides by this
-  run's probe only. Replace stays not allowed: "replace gate not passed".
+  run's probe only. Replace is allowed where the exchange passed, or through the pool's disk (§2.11).
 
-### 2.9 Canary and retention — canary *Built v0.5 (confirmed by a person)*, test one film per kind *Built (unreleased)*, retention purge of undone copies *Built (unreleased); live run pending*, automatic purge by consent *Built (unreleased); of undone copies it acts with the gate shut, of originals only behind the replace gate*, "delete original" *Built (unreleased), behind the shut replace gate*, the rules for a replace's held original *Built (unreleased), behind the shut replace gate and switched off: list-only*
+### 2.9 Canary and retention — canary *Built v0.5 (confirmed by a person)*, test one film per kind *Built (unreleased)*, retention purge of undone copies *Built (unreleased); live run pending*, automatic purge by consent *Built (unreleased)*, "delete original" *Built (unreleased, 1.1)*, the purge of a replace's held original *Built (unreleased, 1.1)*
 The first fixed file of a batch is a canary: the batch waits until that file is observed playing
 directly on the device. *v0.5:* a person confirms it (web page Work screen, `playdocarr fix confirm`); an
 agent cannot.
@@ -336,22 +337,28 @@ every queued fix of every batch becomes `cancelled` and the running fix stops.
 A replaced original is purged only when **all** hold: the chosen time is up, every kind of fix its
 job applied is confirmed on the device, this very copy was seen playing directly there, no conflict
 is open, and the copy at the film's name is proven unchanged (*A replace's held original*, below) — or a person asked to delete it (*Delete
-original*, below). This purge is the only deletion the service ever performs.
+original*, below). This purge is the only deletion of a finished file the service ever performs.
 
-*What happens to the original — Built (unreleased); replace and its deletions stay off until the
-replace gate opens* (`docs/decisions/2026-12-07-originals-choice-at-setup.md`). A converted copy
-doubles the space, so the person chooses once per library (§3.4; the first-run wizard asks it in a
-later step): **keep both** (the `side by side` preset; nothing is ever deleted on its own) or
+*What happens to the original — Built (unreleased, 1.1)*
+(`docs/decisions/2026-12-07-originals-choice-at-setup.md`). A converted copy
+doubles the space, so the person chooses once per library (§3.4; the first-run wizard asks it too;
+until then the library is report only): **keep both** (the `side by side` preset; nothing is ever deleted
+on its own) or
 **replace the original with the copy**, keeping the original for undo for a time they pick — at
-once (0 days), 3 days, 14 days or any 0..36500. Replace sets the replace preset the seeding decision
-recommends (§2.13: `wait for one link` until the live cleanup-tool measurement passes), that many
-retention days, and the purge consent below. Films still seeding keep the original until seeding
-ends (§2.13, copy now and replace after two scans at one link). Retention 0 means "at the first idle
+once (0 days), 3 days, 14 days or any 0..36500. Replace sets one of the two replace presets (§2.13),
+that many retention days, and the purge consent below. The person picks which (owner decision
+2026-12-22): **per film**, recommended (`wait for one link`: a film that is not seeding is replaced at
+once, one still seeding gets a copy beside it and is replaced after two quiet scans; if a reboot
+renumbered either file meanwhile, both must first match their journaled SHA-256, read whole,
+`docs/decisions/2026-12-23-later-replace-after-renumbering.md`), or **at once**
+(`replace, keep seeding`). Beside it the screen counts the library's films that may need a fix: not
+seeding, still seeding or linked elsewhere, not known. The counts are read then, by the rule a fix
+follows; it says that a held original takes space too, never that no double space appears. Retention 0 means "at the first idle
 moment after the copy is verified and published" (for an undone copy: after the undo); it never means
 "never delete", and the web page offers it in words ("delete at once"), not as a bare 0. The choice is
 `GET/PUT /api/v1/settings/originals/{root}`, `playdocarr settings originals` and the Settings → Libraries
-block; while the gate is shut only keep both can be chosen and replace answers 409
-`replace_gate_closed`.
+block. Replace needs the torrent question answered no and a filesystem probe that allows it. In a build whose gate
+is shut, replace answers 409 `replace_gate_closed`.
 
 *Automatic purge by consent.* Choosing replace is the person's consent, given in advance, that the
 purge runs by itself (`auto_purge`, with `auto_purge_since`; owner only, never an agent; every change
@@ -365,11 +372,19 @@ the run is kept with who `automatic`, sends the `purge` notification and leaves 
 only, after the person looked at the file): no automatic run starts on any library until it is
 dismissed. A refused or failed automatic run waits an hour before that library is tried again.
 Without the consent nothing changes: a person starts every run. Undone copies' hidden names on that
-library follow the same consent. The held original of a replace is not yet among the names the
-purge removes: its rules are built (next) but switched off, so it keeps its space even on a library
-with the consent.
+library follow the same consent, and so does the held original of a replace once every rule below passes.
 
-*A replace's held original — Built (unreleased), behind the shut replace gate and switched off*
+*The consent card — Built (unreleased, 1.1)* (`docs/decisions/2026-12-23-consent-card-and-earlier-consents.md`).
+`GET /api/v1/first-fix` shows the test films the first fixes would make for a device, one per kind, against
+the free space of each filesystem; `POST` (the owner in person) gives the lossless consent, accepts the
+card and queues exactly those films, all or nothing. The purge consent of a library acts only once the
+card is accepted. A lossless consent from before 1.1 counts as accepted for what it covered then: undone
+copies, where the purge consent is from before 1.1 too, never a held original. The usual test film gives
+way to the smallest one of its kind that fits; without room for any, the card cannot be accepted and says
+how much is missing. The queue runs in waves that fit: a fix without room above the floor waits (`no_space`) and
+the next one that has it runs. A future deletion is never counted as free space.
+
+*A replace's held original — Built (unreleased, 1.1)*
 (`docs/decisions/2026-12-18-held-original-purge-evidence.md`). Each rule only ever holds more:
 anything unknown, missing or unreadable keeps the original, with the reason in the purge list. It
 may go only when all of these hold:
@@ -394,6 +409,9 @@ may go only when all of these hold:
   recorded. A copy, or a held original, that a reboot renumbered (§2.11) is not another file, so it
   is not (c) and never holds the original for good; but the service never deletes an original after a
   renumbering: it stays, with the reason "renumbered by a reboot", and a person may delete it.
+- **It is not an open test.** While the film is the test of its kind and nobody answered, the original
+  stays, also from a person's run and also where another film confirmed the kind. *Played right*, or
+  letting the waiting films go untested, ends this rule; the kind must still be confirmed.
 - **No other link.** While the held original has another name it is taken as seeding and waits,
   whatever the library's *Hold while linked* says; an unknown link count waits too.
 - **The copy is proven again right before the deletion**: it is read whole and must match the full
@@ -455,12 +473,10 @@ that holds the original; `held` (in `GET /api/v1/purge`) adds every rule's own a
 `switch`), the open complaints with their ids, and what the person can do (`actions`: `wait`,
 `test_kind`, `play_copy`, `dismiss_complaint`, `look_at_file`; none for an original held for good).
 
-**Switched off for now.** Two constants in the code, not settings (`heldOriginalPurgeOn` for the
-list, `heldOriginalUnlinkOn` for the deletion itself), keep every held original in the list and out of
-every run, a person's included; one that passes every rule says "its time is up and every check
-passed, but this version does not delete held originals by itself". The wider playback watcher and the
-gate scenarios of §2.13 are built; turning both constants on, together, is a separate decision
-(`docs/decisions/2026-12-18-held-original-purge-evidence.md`).
+**Switched on in 1.1.** Two constants in the code, not settings (`heldOriginalPurgeOn` for the
+list, `heldOriginalUnlinkOn` for the deletion itself), are on together with the replace gate (owner
+2026-12-22): one that passes every rule is `eligible`, and a run deletes it, automatic or a person's. With them off,
+every held original would stay in the list and out of every run.
 
 *Delete original, later.* A film kept as both can have its original deleted where fixed films are
 listed: Activity → History (*Delete original (frees X GB)*) and the file's row on the
@@ -474,28 +490,29 @@ purge's rules; a name the purge cannot remove now stays due and the automatic pu
 next quiet moment. Refused, in plain words, while the original has another link (seeding), while
 the copy is not verified or not the published file, while its test is unanswered or failed, while
 its kind has an open "something was wrong", when the original is not the file the copy was made
-from, when the library's filesystem refused the trial exchange, and while the replace gate is shut
-(409 `replace_gate_closed`; the button is absent and the page says "not offered in this version").
+from, and when the library's filesystem refused the trial exchange (a mergerfs pool always does, so
+it is not available there).
 Held as well: a copy whose original no longer matches the one recorded at verification (device,
 inode, size, time and sampled content: it changed, or the library was moved or mounted anew), and a
-copy verified before this version, which has no such record — for that one, undo the copy and fix
+copy verified by an old version, which has no such record — for that one, undo the copy and fix
 the film again.
 One confirm says it cannot be undone. Owner only; agents get no route and no MCP tool.
 
 *Lossy approval.* On a library that replaces originals, the per-file approval of a lossy fix says
 when the original will be deleted and that the picture data the fix drops cannot come back
 (`GET /api/v1/fixes/preview` field `original_note`, shown on the web page before the approve button
-and by `playdocarr fix preview`). A plan's lossy decision says only that the original stays next to the
-copy, because plans make copies beside originals while replace is off; it gains the deletion
-warning when replace is switched on.
+and by `playdocarr fix preview`). A plan's lossy decision says that the original stays next to the copy unless its
+library replaces originals, where it may be deleted once its keep time is up and what the copy lost
+cannot come back.
 
 *Retention purge — Built (unreleased); live run pending* (`docs/decisions/2026-12-06-retention-purge-open-questions.md`).
 What it deletes: the hidden names of a copy a person undid (§2.11) — the `.<copy name>.dpd-undone-<job>`
 name a rename undo left, and the hidden `.dpd-partial` name a copy published by link keeps (the
 copy's only name after a link-only undo, or its second name, deleted first) — once the library's
 retention days (§3.4, 14 by default) have passed since the later of the undo's journal record and
-the fix's `undone_at` (retention 0: at once), and the original a person asked to delete (*Delete
-original*, kind `released_original`). Who starts it: a person, after seeing the list — the web page's Settings →
+the fix's `undone_at` (retention 0: at once), the converted file of an undone replace, the held original
+of a replace under its own rules (above), and the original a person asked to delete (*Delete original*,
+kind `released_original`). Who starts it: a person, after seeing the list — the web page's Settings →
 Cleanup (*Delete the eligible copies now*, behind a confirm row naming the count and size), `playdocarr purge
 run --plan HASH`, or `POST /api/v1/purge/runs`. A run names the list the person saw (`plan_hash` of
 the list) and acts only on its eligible names; a list that changed since is refused with nothing
@@ -524,12 +541,14 @@ next start with nothing removed, and the next run decides again; one interrupted
 `done`. Each run is kept (time, who, names removed, bytes freed, conflict) and sends a `purge`
 notification without paths.
 
-Never purged: visible copies, originals still in the library's view (the one original a run removes
-is one a person asked to delete, already moved to its held name), quarantine names, the hidden second
+Never purged: visible copies, originals still in the library's view (a run removes an original only
+under its held name: a replace's, or one a person asked to delete), quarantine names, the hidden second
 name of a copy that is still live (`kept`), a verified copy kept after a failed publish
-(`needs_person`: a person decides), the names of an undone replace (`undone_replace`, listed only),
-and, for now, held originals of a replace (`held_original`: `kept`, or `needs_person` when a person
-must decide; the rules above, switched off). With the gate shut nothing is held.
+(`needs_person`: a person decides). A held original of a replace (`held_original`) goes only by the
+rules above. The converted file of an undone replace (`undone_replace`) goes once the retention period
+since the undo is over (on a pool's disk: since the pool was seen to serve the original again), and
+only while the film's name holds that original, or the copy of a later replace, read again right
+before the removal. A file that a restart renumbered, or an undo without a recorded time, is kept.
 
 ### 2.10 When it works — idle rule *Built v0.3*, window and limits enforced for fixes *Built v0.5*
 Work starts only when nothing plays on the media server, pauses the moment playback starts or the
@@ -568,8 +587,8 @@ after a crash.
 *Unreleased:* every keep-both copy is published through the journal, after it is verified, under
 the fix attempt's job id (`<fix id>-<attempt>`). A publish that meets a conflict fails the fix
 with a reason that says nothing was overwritten and where the verified copy was left; that copy is
-never discarded or attempted again by the queue. A replace that did not end cleanly (only behind the
-open gate) is the exception: its reason says so instead, names no copy, and says where the original
+never discarded or attempted again by the queue. A replace that did not end cleanly is the exception: its
+reason says so instead, names no copy, and says where the original
 is when that is known. Notices and the *Needs you* card say "the original is unchanged" only of a fix
 that failed before putting its copy in the library had begun; of any other they point to Activity →
 History, which has the reason and the files' places. At `serve` start the placements an earlier run
@@ -620,9 +639,9 @@ starts while an undo runs. On a root without a
 no-replace rename (copy published by link) the visible name is unlinked only under the owner
 exception's four checks (`docs/decisions/2026-11-22-undo-copy-on-link-only-roots.md`); otherwise
 the undo is refused with nothing changed and names the file to remove by hand. There is no undo of
-a whole library, for anyone, and the undo of a replace is not offered while replace is disabled
-(behind the shut gate it is built: the held original and the copy are exchanged back, journaled,
-while the original is held).
+a whole library, for anyone. The undo of a replace exchanges the held original and the copy back (op
+`undo_replace`): the original gets its name again and the copy a hidden one. It works only while
+the original is held (*Built (unreleased, 1.1)*).
 
 *Identity across reboots — Built (unreleased)* (`docs/decisions/2026-12-16-file-identity-across-reboots.md`).
 A host reboot can renumber a file's device (disk enumeration order) and, on a mergerfs pool with the
@@ -660,7 +679,7 @@ unlink in a library folder — purge, link-only undo, discarding the service's o
 — the name's `user.mergerfs.allpaths` must list exactly one member path (both names of a link pair
 on one member disk); anything else, or no answer, is a conflict with nothing removed, even when the
 strict check holds.
-*Replace on a pool's disk — Built (unreleased), behind the shut replace gate*
+*Replace on a pool's disk — Built (unreleased, 1.1)*
 (`docs/decisions/2026-12-18-replace-via-member-disk.md`): an attempt resolves the film to one disk,
 pins its folder there, builds the copy and exchanges on that disk, and never mixes a pool path with a
 disk path in one operation. A film that does not resolve is `refused`, untouched, with the reason. The
@@ -690,7 +709,7 @@ than one fix (`docs/decisions/2026-11-22-agent-undo.md`). No agent tool reads or
 answers a decision or a test, dismisses a complaint, purges or deletes an original. No OAuth in v1: a cloud assistant
 needs the user's own HTTPS tunnel and a bearer token.
 
-### 2.13 New downloads and seeding — *Decided*, preset settings *Built v0.5*, copy now and replace after seeding *Built (unreleased), behind the shut replace gate*, batched seeding notice *Built (unreleased), behind the shut replace gate*, "still seeding?" from qBittorrent and the *arr import record *Built (unreleased), live test pending*
+### 2.13 New downloads and seeding — *Decided*, preset settings *Built v0.5*, replace at once or after seeding *Built (unreleased, 1.1)*, batched seeding notice *Built (unreleased, 1.1)*, "still seeding?" from qBittorrent and the *arr import record *Built (unreleased), live test pending*
 Decision: `docs/decisions/2026-11-21-seeding-presets.md` (expert council, majority 2 of 3). A new
 download is often still seeded by the torrent client through a hard link (a second name for the
 same bytes). Each library gets one of four presets, chosen by the user at consent; nothing is
@@ -705,19 +724,26 @@ pre-selected and every library starts as `report only`:
   torrent keeps seeding from unchanged bytes. The torrent's own path is never touched. Measured on
   the test bed 2026-12-17: Cleanuparr and qbit_manage see the torrent linked until the held name is
   released; Jellyfin, Emby, Plex, Radarr and Sonarr do not list the held name.
-- `wait for one link` — does nothing while the original has another link; acts as the previous
-  preset once the link count is 1 on two consecutive scans. Never escalates.
+- `wait for one link` — decided film by film at its turn (owner decision 2026-12-22,
+  `docs/decisions/2026-12-22-replace-per-film-by-seeding.md`): a film that is not seeding is
+  exchanged at once, as by the previous preset; one that seeds, or that nothing can tell about, gets
+  its copy side by side and is exchanged once two scans in a row find it no longer seeding.
 
 On a mergerfs pool, which refuses the exchange, `replace, keep seeding` acts through the disk that
 holds the film only with the owner's per-library opt-in (`member_disk_replace`, §2.11); without it the
-copy goes side by side with the reason on the fix. `wait for one link` goes side by side there, with
-its reason, until replacing after seeding is built for such a pool.
+copy goes side by side with the reason on the fix. With the opt-in, `wait for one link` exchanges a
+film that is not seeding the same way. For one that still seeds the copy is written and published on
+the disk that holds the original, and once seeding ends the exchange runs there (*Built (unreleased,
+1.1)*). It runs only while the pool has both files on that one disk, the copy under
+one name and with its token. A lasting reason (another disk, a second name, the opt-in off) stops it;
+one that may pass (the disk not certain or not reachable now) is said on the fix and tried again at
+the next scan. Both files stay as they are meanwhile.
 
-Until the replace gate opens (A/A′/B in CI on real Linux; the held name invisible to Jellyfin,
-Emby, Plex, Radarr and Sonarr; same-path re-probe; a force recheck verifying every piece; *arr
-delete and upgrade behaving as recorded; the three held-original scenarios below), only `side by side` can act. After it opens, `wait for
-one link` (copy now, replace after seeding) carries the recommended mark and is what a "replace"
-choice means (owner decision 2026-11-22, item 5). The live cleanup-tool measurement passed on
+The replace gate is open since 1.1 (owner 2026-12-22). What it asked for: A/A′/B in CI on real Linux; the held name
+invisible to Jellyfin, Emby, Plex, Radarr and Sonarr; same-path re-probe; a force recheck verifying
+every piece; *arr delete and upgrade behaving as recorded; the three held-original scenarios below.
+`wait for one link` (at once, or after seeding for a film still seeding) carries the recommended mark and is
+what a "replace" choice means (owner decisions 2026-11-22, item 5, and 2026-12-22). The live cleanup-tool measurement passed on
 2026-12-17 (Cleanuparr and qbit_manage, both root-folder settings: linked → linked → unlinked only
 once the held name is released), which `replace, keep seeding` needed. The `.dpd`-ignored setting
 is gone with the `.dpd/` folder (decision 2026-12-18, O8). A file a preset cannot handle stays report-only and the report
@@ -737,14 +763,13 @@ The gate's three held-original scenarios (decision 2026-12-18, item 6) are tests
 - an upgrade followed by a restore keeps the original:
   `TestGateUpgradeThenRestoreKeepsTheOriginal` (`internal/fixqueue`).
 
-They run with the purge of held originals switched off (§2.9), so they tell the rules apart by the
-reason and the checks the list gives.
+They run with the purge of held originals switched on, as a release has it (§2.9).
 
-*Built (unreleased), behind the shut gate* (`docs/decisions/2026-11-22-copy-then-replace-after-seeding.md`):
-on a replace preset, while the original has another link the fix places the copy side by side now;
-each later scan counts the original's links, and after two consecutive scans at one link the verified
-copy is exchanged into the original's name (the original becomes held, as above). A link that
-reappears resets the count; the person's chosen keep time (§2.9) then applies to the held original.
+*Built (unreleased, 1.1)* (`docs/decisions/2026-11-22-copy-then-replace-after-seeding.md`):
+on `wait for one link`, while the original still seeds the fix places the copy side by side now;
+each later scan asks again whether the original still seeds, and after two quiet scans in a row the verified
+copy is exchanged into the original's name (the original becomes held, as above). A scan that finds it
+seeding again resets the count; the person's chosen keep time (§2.9) then applies to the held original.
 The user's originals choice (§2.9, §3.4) is how a library gets a replace preset; the four presets
 stay settable directly on the placement route.
 
@@ -785,14 +810,16 @@ channels off by default, standard library only, no cloud relay.
 - **Webhook** — one outbound address in one of five shapes: generic JSON (versioned, optional
   HMAC signature), Discord, ntfy, Gotify, Apprise API (which reaches most other services).
 - **Events:** `finding` (a report found files that will not play directly), `digest` (several
-  findings at once), `job_done` and `job_failed` (file analysis and fixes), `purge` (a retention purge a person started ended: names deleted, bytes freed, conflict yes or no; never a path), `test` (the Settings button).
-  *Built (unreleased), behind the shut replace gate:* `seeding` — copies that started waiting for
+  findings at once), `job_done` and `job_failed` (file analysis and fixes), `purge` (a retention purge
+  ended, started by a person or automatic: names deleted, bytes freed, conflict yes or no; never a path),
+  `test` (the Settings button).
+  *Built (unreleased, 1.1):* `seeding` — copies that started waiting for
   seeding to end before they replace their originals, waits that ended (the copy replaced its
   original, or will when nothing plays or its test is answered) and waits that no longer hold, as
   one batched message after a night of fixes (at most one an hour, at the latest a day after the
   oldest item); titles and the signal in words, a torrent name only with paths allowed, never why a
   replace stopped; it links the home screen and names the library's originals choice. Ticked by
-  default; never sent while the replace gate is shut, since then no copy waits
+  default; it concerns only libraries that replace originals film by film
   (`docs/decisions/2026-12-09-batched-seeding-notice.md`). `GET /api/v1/seeding` and `playdocarr seeding`
   list the same waits; the agent status counts them.
   *Built (unreleased), connectors:* `arr_warning` — after a fix, a later replace or an undo, the
@@ -926,12 +953,12 @@ the SHA-256 of its cleaned path.
 | Preset | `report only` — *Built v0.5* | `report only` / `side by side` / `replace, keep seeding` / `wait for one link` (§2.13). Picked at consent; never switched silently. |
 | A torrent client seeds directly from this library's files | not answered; a replace preset is refused until it is — *Built v0.5* | Yes → only `report only` or `side by side`: the library file itself is the torrent's file. |
 | Hold while linked | on — *Built v0.5* | No purge of a held original while it still has another link. The built rules for a replaced original always wait for its last other link, whatever this says (§2.9, *Built (unreleased)*). |
-| Free-space floor | `0`, set at consent — *Built v0.5* | Below the floor plus 1.75 × the file plus the kept copy, the library stays report-only. |
+| Free-space floor | `0`, set at consent — *Built v0.5* | Below the floor plus 1.75 × the file plus the kept copy, a fix waits for room (`no_space`) and a smaller one runs. |
 | Copy label | `direct play` — *Built v0.5* | Suffix of a side-by-side copy: `<folder> - direct play.mkv` (an episode: `<episode file name> - direct play.mkv`). No quality words, so a library manager never takes it for an upgrade. |
-| Retention | 14 days — *Built v0.5*; 0 allowed *Built (unreleased)* | 0..36500 days. How long a replaced original is kept at least, counted from the exchange (on a pool's disk from when the pool was seen to serve the copy); it also needs its kind of fix confirmed on the device, a direct play of the copy itself on record and no open conflict (§2.9; that purge is switched off for now, so the original is kept). Also how long an undone copy stays under its hidden name before a retention purge may delete it (§2.9, *Built (unreleased)*). 0 = delete at once: no wait, at the first idle moment after the copy is verified and published (or the undo is done). It never means "never delete"; to keep originals, choose keep both. |
-| What happens to the original | follows the preset — *Built (unreleased)*; only keep both while replace is disabled | A view over the rows above, not a setting of its own (`/api/v1/settings/originals/{root}`, `playdocarr settings originals`): **keep both** = `side by side`, purge consent off; **replace** + keep days (offered: "delete at once", 3 days, 14 days; any 0..36500, where 0 is "delete at once", not "never") = the recommended replace preset, retention = the days, purge consent on. Asked once per library at first run (wizard: a later step), changeable here. |
+| Retention | 14 days — *Built v0.5*; 0 allowed *Built (unreleased)* | 0..36500 days. How long a replaced original is kept at least, counted from the exchange (on a pool's disk from when the pool was seen to serve the copy); it also needs its kind of fix confirmed on the device, a direct play of the copy itself on record, no other link and no open conflict (§2.9). Also how long an undone copy stays under its hidden name before a retention purge may delete it (§2.9, *Built (unreleased)*). 0 = delete at once: no wait, at the first idle moment after the copy is verified and published (or the undo is done). It never means "never delete"; to keep originals, choose keep both. |
+| What happens to the original | report only, follows the preset — *Built (unreleased, 1.1)* | A view over the rows above, not a setting of its own (`/api/v1/settings/originals/{root}`, `playdocarr settings originals`): **keep both** = `side by side`, purge consent off; **replace** + keep days (offered: "delete at once", 3 days, 14 days; any 0..36500, where 0 is "delete at once", not "never") = the replace preset of the way picked (per film, recommended, or at once), retention = the days, purge consent on. Asked once per library at first run, changeable here. |
 | Automatic purge (consent) | off — *Built (unreleased)* | On = the retention purge runs by itself on this library when a name is eligible and nothing plays, with every check of a person's run (§2.9). Turned on by choosing replace, off by choosing keep both (or `auto_purge` on the placement route); the date it was given is kept. Owner only: no agent token sets it, and every change is an audit row. |
-| Replace through the pool's disk | off — *Built (unreleased), behind the shut replace gate* | For a library on a mergerfs pool that refuses the exchange: replace on the disk that holds the film (§2.11, `member_disk_replace`, with `member_disk_replace_since`; `playdocarr settings placement set --member-disk-replace on`). It turns on only where the stored filesystem check qualifies the pool (`member_disk_not_possible` otherwise) and can always be turned off; what to know first is shown beside it. Owner only (`person_only`), and every change is an audit row. |
+| Replace through the pool's disk | off — *Built (unreleased, 1.1)* | For a library on a mergerfs pool that refuses the exchange: replace on the disk that holds the film (§2.11, `member_disk_replace`, with `member_disk_replace_since`; `playdocarr settings placement set --member-disk-replace on`). It turns on only where the stored filesystem check qualifies the pool (`member_disk_not_possible` otherwise) and can always be turned off; what to know first is shown beside it. Owner only (`person_only`), and every change is an audit row. |
 | Add compatible audio tracks | off — *Built (unreleased)* | The owner's approval of this library for the added compatible audio track (§2.7, `add_audio_tracks`, with `add_audio_tracks_since`; `playdocarr settings placement set --add-audio-tracks on`). Off: that fix is neither offered for the library's files (the report says the library is not approved) nor queued (`library_not_approved`), whatever else is approved. On, it is the approval of every film in the library; none needs a yes of its own. It is in addition to the lossless consent, never instead. Owner only: no agent token sets it (`person_only`), and every change is an audit row. While the fix is off on this server the page shows it disabled, with the reason. |
 
 ### 3.5 Device (web page)

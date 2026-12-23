@@ -10,6 +10,7 @@ import (
 	"github.com/dc83-lab/playdocarr/internal/diagnose"
 	"github.com/dc83-lab/playdocarr/internal/fixqueue"
 	"github.com/dc83-lab/playdocarr/internal/grouping"
+	"github.com/dc83-lab/playdocarr/internal/placement"
 )
 
 // fixPreview is what a person sees before asking for a fix of one file: the
@@ -142,8 +143,24 @@ func (s *Server) previewFix(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, "no_copy_name", "no copy can be named for this file: "+err.Error())
 		return
 	}
+	x := rep.Results[idx]
+	_, remedy, _, _ := s.fixableIn(rep, x)
+	note = originalNoteFor(note, diagnose.AnalysisKind(x), remedy)
 	writeJSON(w, 200, fixPreview{SourceID: id, CopyName: name, Forecast: fc, ServerVersion: version, OriginalNote: note,
 		Estimate: s.previewEstimate(rep, rep.Results[idx])})
+}
+
+// originalNoteFor is LossyOriginalNote's text as it holds for this fix. A
+// remux and an added track always stay beside the original
+// (fixqueue.KeepBothOnly), analysed or not; only a lossy fix drops picture data.
+func originalNoteFor(note, kind, remedy string) string {
+	switch {
+	case kind == diagnose.AnalysisRemux || kind == diagnose.AnalysisAudio:
+		return ""
+	case !fixqueue.Lossy(remedy):
+		return placement.LosslessOriginalNote(note)
+	}
+	return note
 }
 
 // groupingForecast is the copy name a fix of f would use now and the tile and

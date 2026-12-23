@@ -2,8 +2,10 @@ package fixqueue
 
 // Copy now, replace after seeding
 // (docs/decisions/2026-11-22-copy-then-replace-after-seeding.md). On a
-// `wait for one link` library the copy of a fix is published side by side,
-// with the original untouched, and the fix keeps a LaterReplace. A scan, at
+// `wait for one link` library a film found not seeding at its turn is replaced
+// at once (docs/decisions/2026-12-22-replace-per-film-by-seeding.md); the copy of
+// any other is published side by side, with the original untouched, and the fix
+// keeps a LaterReplace. A scan, at
 // most every placement.LinkScanEvery per fix, reads the original's link count
 // and, with qBittorrent connected, asks whether it still seeds
 // (docs/decisions/2026-12-09-seeding-signal-from-arr-history.md). A scan is
@@ -33,6 +35,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dc83-lab/playdocarr/internal/fsops"
 	"github.com/dc83-lab/playdocarr/internal/placement"
 	"github.com/dc83-lab/playdocarr/internal/seeding"
 	"github.com/dc83-lab/playdocarr/internal/swap"
@@ -94,14 +97,33 @@ func (w *Worker) laterReplaceTurn(ctx context.Context) []string {
 		// The connectors are asked outside the lock, as the idle rule is;
 		// the scan completes the answer with the link count it reads.
 		var pre seeding.Answer
+		var disk *laterDisk
 		for _, r := range recs {
 			if r.ID == id && r.LaterReplace != nil {
 				pre = w.askSeeding(ctx, r.LocalPath, r.LaterReplace.Original.Size)
+				if !busy {
+					disk = w.findLaterDisk(ctx, r)
+				}
 				break
 			}
 		}
-		if w.laterReplaceOne(id, busy, busyWhy, pre) {
+		var proof *laterProof
+		if !busy {
+			proof = w.proveLater(ctx, id, pre, disk)
+		}
+		if proof != nil && proof.proven != nil {
+			// The read took minutes: what was asked before it is asked again.
+			busy, busyWhy = w.busy(ctx)
+			if rec, ok, err := w.cfg.Store.Fix(id); err == nil && ok && rec.LaterReplace != nil {
+				pre = w.askSeeding(ctx, rec.LocalPath, rec.LaterReplace.Original.Size)
+			}
+		}
+		if w.laterReplaceOne(id, busy, busyWhy, pre, disk, proof) {
 			replaced = append(replaced, id)
+		}
+		proof.close()
+		if ctx.Err() != nil {
+			return replaced
 		}
 	}
 	return replaced
@@ -149,12 +171,40 @@ func (w *Worker) askSeeding(ctx context.Context, path string, size int64) seedin
 	return w.cfg.Seeding(c, seeding.File{Path: path, Size: size})
 }
 
+// seedingRead is one reading of whether an original still seeds.
+type seedingRead struct {
+	links int
+	// answer is the signal the seeding list and the notice name: qBittorrent
+	// through the *arr's import record, then a same-named file in a torrent (it
+	// only holds), then the link count (seeding decision 2026-12-09).
+	answer seeding.Answer
+	// fact is what decides. A definite "not seeding" from qBittorrent is quiet
+	// even while another link exists; with no connector asked it is the zero
+	// Seeding, and the link count alone decides.
+	fact placement.Seeding
+}
+
+// readSeeding completes pre, the connectors' answer, with the link count of the
+// original at local, just read as at. On a mergerfs pool the count through the
+// pool can be stale; the member disks' own count is current, and the higher one
+// is the safe one.
+func (w *Worker) readSeeding(pre seeding.Answer, local string, at fsops.Identity) seedingRead {
+	r := seedingRead{links: int(at.Links)}
+	if ml, err := w.cfg.MemberLinks(local); err == nil && int(ml) > r.links {
+		r.links = int(ml)
+	}
+	r.answer, r.fact = seeding.Decide(pre, r.links)
+	return r
+}
+
 // laterReplaceOne scans the original of fix id once and, when the replace is
 // due and allowed now, exchanges. It holds the worker's lock, so no fix
 // starts and no undo runs meanwhile. pre is the connectors' seeding answer,
-// asked before the lock (the zero Answer when not asked). It reports whether
-// the copy took the original's place.
-func (w *Worker) laterReplaceOne(id string, busy bool, busyWhy string, pre seeding.Answer) bool {
+// asked before the lock (the zero Answer when not asked), and disk where a pool
+// has the two files, found before it too (nil when not looked for). proof is the
+// whole read of renumbered files, made before it as well (nil when not made). It
+// reports whether the copy took the original's place.
+func (w *Worker) laterReplaceOne(id string, busy bool, busyWhy string, pre seeding.Answer, disk *laterDisk, proof *laterProof) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	rec, ok, err := w.cfg.Store.Fix(id)
@@ -179,7 +229,7 @@ func (w *Worker) laterReplaceOne(id string, busy bool, busyWhy string, pre seedi
 	if later, ok, err := w.cfg.Journal.Job(swap.LaterReplaceJob(rec.JobID())); err != nil {
 		w.cfg.Logf("replace after seeding: fix %s: reading the journal: %v", rec.ID, err)
 		return false
-	} else if ok {
+	} else if ok && !swap.ProofPending(later) {
 		// Tried already: the outcome is (or, at the next start, will be)
 		// carried into the fix by applyLaterReplace; never a second exchange.
 		// It comes before every reason to stop: a stop says that the copy stays
@@ -235,28 +285,21 @@ func (w *Worker) laterReplaceOne(id string, busy bool, busyWhy string, pre seedi
 		lr.Links, lr.SingleLinkScans, lr.LastScan = 0, 0, w.clock.Now()
 		lr.Note = "the original could not be read (" + err.Error() + "); the scans start again"
 		return save()
+	case !at.Same(lr.Original) && at.SameContent(lr.Original) && at.MTimeNanos == lr.Original.MTimeNanos:
+		// Only the whole content of both files can tell now, once the replace is
+		// due, and only against what the publication journaled.
+		if why := originalEvidence(pub, lr); why != "" {
+			return stop("the original has another file number since the copy was made (the library was moved or mounted anew, or a reboot renumbered it), " +
+				"so it cannot be proven to be the same file: " + why)
+		}
 	case !at.Same(lr.Original):
 		return stop("the original changed since the copy was made")
 	}
-	lr.Links, lr.LastScan = int(at.Links), w.clock.Now()
-	// On a mergerfs pool the count through the pool can be stale; the member
-	// disks' own count is current, and the higher one is the safe one.
-	if ml, err := w.cfg.MemberLinks(local); err == nil && int(ml) > lr.Links {
-		lr.Links = int(ml)
-	}
-	// Which signal says whether seeding ended (seeding decision 2026-12-09):
-	// qBittorrent through the *arr's import record, then a same-named file in
-	// a torrent (it only holds), then the link count. A definite "not
-	// seeding" from qBittorrent is a quiet scan even while another link
-	// exists; the two-scans rule stays.
-	// The answer is kept even when no connector was asked: the link count's
-	// own answer is then the signal the seeding list and notice name.
-	ans := seeding.WithLinks(pre, lr.Links)
-	lr.Seeding = &ans
-	fact := ans.Fact()
-	if pre.State == "" {
-		fact = placement.Seeding{} // not asked: the link rule exactly as before
-	}
+	// Which signal says whether seeding ended: readSeeding. The two-scans rule
+	// stays whatever the signal.
+	seen := w.readSeeding(pre, local, at)
+	ans, fact := seen.answer, seen.fact
+	lr.Links, lr.LastScan, lr.Seeding = seen.links, w.clock.Now(), &ans
 	quiet := fact.Quiet(lr.Links)
 	if quiet {
 		lr.SingleLinkScans++
@@ -302,15 +345,32 @@ func (w *Worker) laterReplaceOne(id string, busy bool, busyWhy string, pre seedi
 		lr.Note = "seeding has ended; the library's filesystem could not be probed (" + err.Error() + "); tried again at the next scan"
 		return save()
 	}
-	if !caps.ReplaceAllowed() {
+	byDisk := !caps.ReplaceAllowed() && caps.ReplaceViaMember()
+	switch {
+	case byDisk && !ps.MemberDiskReplace:
+		return stop("replacing through the pool's disk is turned off for this library")
+	case !caps.ReplaceAllowed() && !byDisk && caps.Member != nil && ps.MemberDiskReplace:
+		// One disk mounted late or read-only turns the whole pool down until
+		// the next check, so this is not the last word.
+		lr.Note = "seeding has ended; the pool's disks do not allow the replace now (" + caps.Member.Reason +
+			"); it is tried again at the next scan after the library folder is checked again"
+		return save()
+	case !caps.ReplaceAllowed() && !byDisk:
 		return stop("this library's filesystem refused the trial exchange")
 	}
 	copyAt, err := w.cfg.Identify(pub.Path)
-	if err != nil || !copyAt.Same(pub.NewFile) {
+	drifted := err == nil && (!at.Same(lr.Original) || !copyAt.Same(pub.NewFile))
+	if err != nil || drifted && fsops.RenumberedWhy(pub.NewFile, copyAt) != "" {
 		return stop("the copy " + pub.Path + " is not the file that was published")
 	}
 	if filepath.Dir(pub.Path) != filepath.Dir(local) {
 		return stop("the copy is not in the original's folder")
+	}
+	if drifted {
+		// Without the evidence, or with another file in between, no read helps.
+		if _, why := renumbered(rec, pub, at, copyAt, nil); why != "" {
+			return stop("the original or its copy has another file number since the copy was made, so they cannot be proven to be the same files: " + why)
+		}
 	}
 
 	// This scan's marks (EndedAt among them) reach the store with the
@@ -320,7 +380,47 @@ func (w *Worker) laterReplaceOne(id string, busy bool, busyWhy string, pre seedi
 	// The exchange reads both names again right before it moves anything:
 	// the original the copy was made from, and the copy its publication
 	// journaled.
-	got, err := w.cfg.Swapper.Replace(swap.LaterReplaceJob(pub.JobID), local, pub.Path, lr.Original, pub.NewFile)
+	job := swap.LaterReplaceJob(pub.JobID)
+	var got swap.Record
+	if byDisk {
+		why, final := disk.ready(at, copyAt, pub)
+		if why == "" {
+			if open := ownHandles(local); len(open) > 0 {
+				why = errPoolHandle.Error()
+			}
+		}
+		switch {
+		case final:
+			return stop(why)
+		case why != "":
+			lr.Note = "seeding has ended; " + why + "; tried again at the next scan"
+			return save()
+		}
+	}
+	switch {
+	case drifted:
+		if why, final := proof.onProof(&lr, at, copyAt); final {
+			return stop(why)
+		} else if why != "" {
+			lr.Note = "seeding has ended; " + why + "; tried again at the next scan"
+			return save()
+		}
+		rec.LaterReplace = &lr // applyLaterReplace counts on it
+		got, err = proof.proven.Replace()
+	case byDisk:
+		got, err = disk.replace(w.cfg.Swapper, job, filepath.Dir(local), pub)
+	default:
+		got, err = w.cfg.Swapper.Replace(job, local, pub.Path, lr.Original, pub.NewFile)
+	}
+	if err != nil && got.JobID == "" { // nothing was journaled, nothing moved
+		if drifted {
+			if why, final := proofFailed(&lr, "the replace could not start ("+err.Error()+")"); final {
+				return stop(why)
+			}
+		}
+		lr.Note = "seeding has ended; the replace could not start (" + err.Error() + "); tried again at the next scan"
+		return save()
+	}
 	applyLaterReplace(&rec, got, err)
 	if err := w.cfg.Store.SaveFix(rec); err != nil {
 		w.cfg.Logf("replace after seeding: saving fix %s: %v", rec.ID, err)
@@ -361,9 +461,19 @@ func applyLaterReplace(rec *Record, r swap.Record, err error) {
 	if rec.LaterReplace != nil {
 		lr = *rec.LaterReplace
 	}
+	if swap.ProofPending(r) { // no outcome: nothing was renamed, and a later scan tries again
+		why, final := proofFailed(&lr, "seeding has ended; "+r.Note)
+		if final {
+			lr.Stopped, lr.StoppedAt = why+staysBeside, r.UpdatedAt
+		} else {
+			lr.Note = why
+		}
+		rec.LaterReplace = &lr
+		return
+	}
 	switch r.State {
 	case swap.StateDone, swap.StateExchanged:
-		rec.Result.Sibling, rec.Result.Replaced = r.Path, true
+		rec.Result.Sibling, rec.Result.Replaced = swap.PoolName(r, r.Path), true
 		placeOriginal(rec.Result, r)
 		rec.LaterReplace = nil
 		// A wait whose end the scan marked only in memory (the process
@@ -389,7 +499,7 @@ func applyLaterReplace(rec *Record, r swap.Record, err error) {
 		}
 		lr.Stopped = lead + why + nothingOverwritten(r)
 		if at := copyPlace(r); at != "" && at != r.Converted {
-			lr.Stopped += "; the copy was set aside at " + at
+			lr.Stopped += "; the copy was set aside at " + swap.PoolName(r, at)
 		}
 		correctAfterConflict(rec, r, lr.Stopped)
 	default:

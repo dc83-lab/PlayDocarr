@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -52,6 +53,53 @@ func (w *Worker) publish(jobID, partial, sibling string, verified fsops.Identity
 		return false, errNoJournal
 	}
 	r, err := w.cfg.Swapper.PublishSibling(jobID, partial, sibling, verified.FullHash)
+	return w.besideOutcome(jobID, partial, r, err)
+}
+
+// publishWaiting is publish for a copy that is to replace its original later.
+// from is asked at the publish: the original the copy was made from, with its
+// full SHA-256, or nil when nothing vouches for it.
+func (w *Worker) publishWaiting(from func() *fsops.Identity) fix.Publisher {
+	return func(jobID, partial, sibling string, verified fsops.Identity) (bool, error) {
+		made := from()
+		if made == nil || w.cfg.Swapper == nil {
+			return w.publish(jobID, partial, sibling, verified)
+		}
+		r, err := w.cfg.Swapper.PublishWaiting(swap.Waiting{JobID: jobID, Converted: partial, Sibling: sibling, FullHash: verified.FullHash, MadeFrom: *made})
+		return w.besideOutcome(jobID, partial, r, err)
+	}
+}
+
+// publishBesideOnMember is publish for a copy built on the disk of a mergerfs
+// pool that holds the original, in the folder on: one that is to replace the
+// original once seeding has ended, which takes both files on one disk. partial
+// and sibling are the disk's names; the journal gets the pool's, whose folder is
+// poolDir, so everything that reads the publication sees an ordinary copy. from is
+// publishWaiting's.
+func (w *Worker) publishBesideOnMember(poolDir string, on swap.DiskFolder, from func() *fsops.Identity) fix.Publisher {
+	return func(jobID, partial, sibling string, verified fsops.Identity) (bool, error) {
+		if w.cfg.Swapper == nil {
+			return false, errNoJournal
+		}
+		if !replaceOpen() {
+			return false, fmt.Errorf("fixes: replacing is not enabled in this version")
+		}
+		partial = filepath.Join(poolDir, filepath.Base(partial))
+		sibling = filepath.Join(poolDir, filepath.Base(sibling))
+		var r swap.Record
+		var err error
+		if made := from(); made != nil {
+			r, err = w.cfg.Swapper.PublishWaiting(swap.Waiting{JobID: jobID, Converted: partial, Sibling: sibling, FullHash: verified.FullHash, MadeFrom: *made, On: &on})
+		} else {
+			r, err = w.cfg.Swapper.PublishSiblingOnDisk(jobID, partial, sibling, verified.FullHash, on)
+		}
+		return w.besideOutcome(jobID, partial, r, err)
+	}
+}
+
+// besideOutcome is what a side-by-side publisher returns for the swapper's
+// answer.
+func (w *Worker) besideOutcome(jobID, partial string, r swap.Record, err error) (bool, error) {
 	switch {
 	case err == nil:
 		// Where only link(2) could publish, the partial name stays on disk

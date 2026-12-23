@@ -8,7 +8,9 @@ import (
 	"testing"
 
 	"github.com/dc83-lab/playdocarr/internal/diagnose"
+	"github.com/dc83-lab/playdocarr/internal/fixqueue"
 	"github.com/dc83-lab/playdocarr/internal/mediaserver"
+	"github.com/dc83-lab/playdocarr/internal/placement"
 )
 
 // versionedLib is a library that states its version.
@@ -117,5 +119,32 @@ func TestFixPreviewNeedsTheTokenAndAFixWorker(t *testing.T) {
 	plain := newAnalysisRig(t, "")
 	if resp, m := do(t, "GET", plain.url+"/api/v1/fixes/preview?source_id=x", "", ""); resp.StatusCode != 503 {
 		t.Fatalf("without fixes: %d %v", resp.StatusCode, m)
+	}
+}
+
+// The preview says a loss only for a lossy fix, and that the original goes
+// only for a fix that replaces it.
+func TestPreviewOriginalNoteFitsTheFix(t *testing.T) {
+	ps := placement.Defaults()
+	ps.Preset, ps.AutoPurge, ps.RetentionDays = placement.WaitOneLink, true, 3
+	full := placement.LossyOriginalNote(ps, true)
+	for _, c := range []struct {
+		kind, remedy string
+		goes, lost   bool
+	}{
+		{diagnose.AnalysisDVProfile7, fixqueue.RemedyP7FELToP81, true, true},
+		{diagnose.AnalysisDVProfile7, fixqueue.RemedyP7MELToP81, true, false},
+		{diagnose.AnalysisHDR10Plus, fixqueue.RemedyHDR10PlusToHDR10, true, false},
+		{diagnose.AnalysisRemux, fixqueue.RemedyRemuxToMKV, false, false},
+		{diagnose.AnalysisRemux, "", false, false}, // not analysed yet
+		{diagnose.AnalysisAudio, fixqueue.RemedyAddEAC3Track, false, false},
+	} {
+		n := originalNoteFor(full, c.kind, c.remedy)
+		if goes, lost := strings.Contains(n, "3 days after"), strings.Contains(n, "cannot come back"); goes != c.goes || lost != c.lost {
+			t.Errorf("%s %q: %q", c.kind, c.remedy, n)
+		}
+	}
+	if n := originalNoteFor("", diagnose.AnalysisDVProfile7, fixqueue.RemedyP7MELToP81); n != "" {
+		t.Errorf("a note where the original stays: %q", n)
 	}
 }

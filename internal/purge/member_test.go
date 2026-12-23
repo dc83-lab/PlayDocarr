@@ -66,6 +66,28 @@ func TestMemberHeldOriginalClockStartsWhenThePoolServesTheCopy(t *testing.T) {
 	}
 }
 
+// The original held by a replace after seeding on a pool's disk follows the same
+// clock, and belongs to the fix whose side-by-side copy, journaled by the pool's
+// names, took its place.
+func TestMemberHeldOriginalOfAReplaceAfterSeeding(t *testing.T) {
+	purgeOn(t)
+	s, rep := memberScene(t)
+	pub := pubRec(t)
+	delete(s.disk, rep.Retention)
+	delete(s.disk, swap.PoolName(*rep, rep.Retention))
+	rep.JobID = swap.LaterReplaceJob(pub.JobID)
+	rep.Converted = filepath.Join(filepath.Dir(rep.Path), filepath.Base(pub.Path))
+	rep.Retention, rep.Quarantine = swap.Names(rep.Path, rep.JobID)
+	s.disk[rep.Retention], s.disk[swap.PoolName(*rep, rep.Retention)] = true, true
+	s.in.Fixes[0].ID, s.in.Fixes[0].JobID = "f1", pub.JobID
+	s.in.Journal = append([]swap.Record{pub}, s.in.Journal...)
+	c := one(t, plan(t, s.in))
+	if c.Kind != swap.PurgeHeldOriginal || c.State != Eligible || c.FixID != s.in.Fixes[0].ID || !c.EligibleAt.Equal(t0.Add(16*day)) ||
+		c.PoolName() != filepath.Join(filepath.Dir(source), filepath.Base(rep.Retention)) {
+		t.Fatalf("got %+v", c)
+	}
+}
+
 // A name on another disk of the pool is for a person, with where it is; it is
 // neither gone nor a superseded copy, and not called a renumbering.
 func TestMemberHeldOriginalOnAnotherDisk(t *testing.T) {

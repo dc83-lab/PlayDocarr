@@ -3,9 +3,8 @@ package fixqueue
 // The gate scenarios of the held-original purge
 // (docs/decisions/2026-12-18-held-original-purge-evidence.md, item 6): what
 // must hold before the automatic purge of held originals, or replace itself,
-// may be switched on. Both switches are off here, as in every release, so a
-// scenario is judged by the reason that keeps the original: HeldPurgeOff says
-// that nothing but the switch keeps it, and no scenario may read so early.
+// may be switched on. Both switches are on, as in a release, so a scenario is
+// judged by what a purge run removes: nothing before every rule passes.
 
 import (
 	"strings"
@@ -80,22 +79,37 @@ func gateRig(t *testing.T) (*rig, *memJournal, *fakeSwapper, *gateEvidence) {
 // library's consent, and fails if either acted on a name.
 func (r *rig) nothingPurged(sw *fakeSwapper, held string) {
 	r.t.Helper()
+	before := len(sw.purges())
 	if run, err := purgeShown(r.w); err != nil || run.Removed != 0 || len(run.Acted) != 0 {
 		r.t.Errorf("a person's run: %+v, %v", run, err)
 	}
 	if runs := r.turn(); len(runs) != 0 {
 		r.t.Errorf("an automatic run: %+v", runs)
 	}
-	if got := sw.purges(); len(got) != 0 || !present(r.t, held) {
+	if got := sw.purges()[before:]; len(got) != 0 || !present(r.t, held) {
 		r.t.Errorf("purged %v, the original is there: %v", got, present(r.t, held))
+	}
+}
+
+// purgedOnly runs a person's purge and fails unless it removed held and
+// nothing else.
+func (r *rig) purgedOnly(sw *fakeSwapper, held string) {
+	r.t.Helper()
+	before := len(sw.purges())
+	run, err := purgeShown(r.w)
+	if err != nil || run.Removed != 1 || len(run.Acted) != 1 {
+		r.t.Errorf("a person's run: %+v, %v", run, err)
+	}
+	if got := sw.purges()[before:]; len(got) != 1 || got[0] != held {
+		r.t.Errorf("purged %+v, want only %s", got, held)
 	}
 }
 
 // failing is every rule of c that does not pass, but the switch.
 func failing(t *testing.T, c purge.Candidate) string {
 	t.Helper()
-	if k := heldCheck(t, c, purge.RuleSwitch); k.OK {
-		t.Errorf("the automatic purge of held originals is on: %+v", c)
+	if k := heldCheck(t, c, purge.RuleSwitch); !k.OK {
+		t.Errorf("the automatic purge of held originals is off: %+v", c)
 	}
 	var out []string
 	for _, k := range c.Held.Checks {
@@ -113,14 +127,14 @@ func TestGateUntestedRunPurgesNothingBeforeASighting(t *testing.T) {
 	r, j, sw, g := gateRig(t)
 	withHeldReads(t, purge.HeldRead{Visible: purge.VisibleCopy, Links: 1})
 	rec, held := r.replacedOnDisk(j, "g1", func(x *Record) { x.PlanID, x.DeviceID = "untested-plan", "dev1" })
-	other, _ := r.replacedOnDisk(j, "g2", func(x *Record) { x.PlanID, x.DeviceID = "untested-plan", "dev1" })
+	other, otherHeld := r.replacedOnDisk(j, "g2", func(x *Record) { x.PlanID, x.DeviceID = "untested-plan", "dev1" })
 	g.confirm("dev1", true)
 	ex := j.get(rec.JobID()).ExchangedAt
 
 	unseen := func(when string) {
 		t.Helper()
 		c := heldItem(t, r.w, held)
-		if c.State != purge.Kept || !strings.HasPrefix(c.Reason, purge.NotSeenSinceReplace) || failing(t, c) != purge.RuleOwnSighting {
+		if c.State != purge.Waiting || !strings.HasPrefix(c.Reason, purge.NotSeenSinceReplace) || failing(t, c) != purge.RuleOwnSighting {
 			t.Fatalf("%s: %s %q, failing %q", when, c.State, c.Reason, failing(t, c))
 		}
 		r.nothingPurged(sw, held)
@@ -129,6 +143,7 @@ func TestGateUntestedRunPurgesNothingBeforeASighting(t *testing.T) {
 	if ok, err := r.w.RecordCopySeen(other.ID, sightingAfter(j.get(other.JobID()).ExchangedAt)); !ok || err != nil {
 		t.Fatalf("the other copy's sighting: %v, %v", ok, err)
 	}
+	r.purgedOnly(sw, otherHeld) // the other film's original goes, not this one
 	unseen("another copy of the same run seen")
 	early := sightingAfter(ex)
 	early.SessionFrom = ex
@@ -141,10 +156,10 @@ func TestGateUntestedRunPurgesNothingBeforeASighting(t *testing.T) {
 		t.Fatalf("its own sighting: %v, %v", ok, err)
 	}
 	c := heldItem(t, r.w, held)
-	if c.State != purge.Kept || c.Reason != purge.HeldPurgeOff || failing(t, c) != "" {
+	if c.State != purge.Eligible || failing(t, c) != "" {
 		t.Errorf("after its own sighting: %s %q, failing %q", c.State, c.Reason, failing(t, c))
 	}
-	r.nothingPurged(sw, held) // the switch
+	r.purgedOnly(sw, held) // now, and only now
 }
 
 // A complaint about the copy on one device is closed by nothing that happens
@@ -182,7 +197,7 @@ func TestGateComplaintOnOneDeviceSurvivesAConfirmationOnAnother(t *testing.T) {
 	if _, err := r.w.DismissComplaint(rec.ID, wrong.ID, "owner", ""); err != nil {
 		t.Fatal(err)
 	}
-	if c := heldItem(t, r.w, held); c.State != purge.Kept || c.Reason != purge.HeldPurgeOff || failing(t, c) != "" {
+	if c := heldItem(t, r.w, held); c.State != purge.Eligible || failing(t, c) != "" {
 		t.Errorf("dismissed: %s %q, failing %q", c.State, c.Reason, failing(t, c))
 	}
 }
@@ -223,8 +238,8 @@ func TestGateUpgradeThenRestoreKeepsTheOriginal(t *testing.T) {
 	if got := r.state(rec.ID); !got.SupersededUnseenAt.Equal(upgraded) || got.SeenDirect != nil {
 		t.Errorf("the fix after the restore: superseded %v (want %v), seen %+v", got.SupersededUnseenAt, upgraded, got.SeenDirect)
 	}
-	if c := heldItem(t, r.w, seenHeld); c.State != purge.Kept || c.Reason != purge.HeldPurgeOff {
+	if c := heldItem(t, r.w, seenHeld); c.State != purge.Eligible {
 		t.Errorf("restored after a sighting: %s %q", c.State, c.Reason)
 	}
-	r.nothingPurged(sw, held)
+	r.purgedOnly(sw, seenHeld) // the unseen one's original stays
 }

@@ -39,8 +39,9 @@ const (
 	// PurgeSecondName is another hidden name of an undone copy, removed while
 	// the copy's last name (Keep) stays; that name is purged after it.
 	PurgeSecondName PurgeKind = "second_name"
-	// PurgeUndoneReplace is the converted file of an undone replace. Listed
-	// only in this release: replace is disabled.
+	// PurgeUndoneReplace is the converted file of an undone replace. It goes
+	// only while the film's visible name holds the original the undo put back,
+	// or the copy of a later replace.
 	PurgeUndoneReplace PurgeKind = "undone_replace"
 	// PurgeHeldOriginal is an original a replace parked under its retention
 	// name. Listed only while heldOriginalUnlinkOn is off; the rules for when
@@ -54,21 +55,21 @@ const (
 	PurgeReleasedOriginal PurgeKind = "released_original"
 )
 
-// ListOnly reports whether names of this kind are shown but never removed in
-// this release.
+// ListOnly reports whether names of this kind are shown but never removed
+// while heldOriginalUnlinkOn is off.
 func (k PurgeKind) ListOnly() bool {
-	return k == PurgeUndoneReplace || k == PurgeHeldOriginal
+	return k == PurgeHeldOriginal
 }
 
 // heldOriginalUnlinkOn lets Purge act on a PurgeHeldOriginal despite
-// ListOnly. Off in every release, as is the planner's own switch
-// (internal/purge heldOriginalPurgeOn). The wider playback watcher of
-// decision 2026-12-18 (part 2) is built; both switches stay off until a
-// separate decision the owner sees turns them on together
-// (docs/decisions/2026-12-18-held-original-purge-evidence.md). A var only so the
-// tests can reach the full re-read of the copy (visibleHashCheck); nothing
-// else sets it.
-var heldOriginalUnlinkOn = false
+// ListOnly. On since 1.1 (owner 2026-12-22), together with the planner's own
+// switch (internal/purge heldOriginalPurgeOn) and the replace gate
+// (docs/decisions/2026-12-18-held-original-purge-evidence.md). A var only so
+// the tests can judge it off; nothing else sets it.
+var heldOriginalUnlinkOn = true
+
+// HeldOriginalUnlinkOn: Purge acts on held originals.
+func HeldOriginalUnlinkOn() bool { return heldOriginalUnlinkOn }
 
 // listOnlyNow reports whether Purge refuses names of kind k as list-only.
 func listOnlyNow(k PurgeKind) bool {
@@ -80,6 +81,13 @@ func listOnlyNow(k PurgeKind) bool {
 // service's verified copy (PurgeCandidate.Visible).
 func (k PurgeKind) holdsOriginal() bool {
 	return k == PurgeReleasedOriginal || k == PurgeHeldOriginal
+}
+
+// checksVisible reports whether a name of this kind goes only while the
+// film's visible name holds the file it is checked against
+// (PurgeCandidate.Visible).
+func (k PurgeKind) checksVisible() bool {
+	return k.holdsOriginal() || k == PurgeUndoneReplace
 }
 
 func (k PurgeKind) known() bool {
@@ -104,8 +112,9 @@ type PurgeCandidate struct {
 	// service's copy, or for PurgeReleasedOriginal the original the exchange
 	// displaced.
 	Identity fsops.Identity
-	// Visible and VisibleIdentity, required for an original (holdsOriginal)
-	// and empty otherwise, are the library name the exchange gave the
+	// Visible and VisibleIdentity, required for an original and for the
+	// converted file of an undone replace (there: the original the undo put
+	// back, or a later replace's copy; checksVisible) and empty otherwise, are the library name the exchange gave the
 	// service's copy and that copy's journaled identity. They are read again
 	// immediately before the unlink: if the visible name no longer holds that
 	// copy, the original may be the film's only remaining file and is kept.
@@ -214,10 +223,10 @@ func purgeCheck(jobID string, c PurgeCandidate) string {
 		return "a second name is removed only while the copy's other name is kept"
 	case c.Kind != PurgeSecondName && c.Keep != "":
 		return "only a second name is removed with a kept name"
-	case c.Kind.holdsOriginal() && (c.Visible == "" || c.VisibleIdentity == fsops.Identity{}):
-		return "an original is removed only while the film's visible name is checked to hold the verified copy"
-	case !c.Kind.holdsOriginal() && (c.Visible != "" || c.VisibleIdentity != fsops.Identity{}):
-		return "only an original is removed with a checked visible name"
+	case c.Kind.checksVisible() && (c.Visible == "" || c.VisibleIdentity == fsops.Identity{}):
+		return "this name is removed only while the film's visible name is checked to hold the film"
+	case !c.Kind.checksVisible() && (c.Visible != "" || c.VisibleIdentity != fsops.Identity{}):
+		return "a name of this kind is removed without a checked visible name"
 	}
 	if c.Visible != "" {
 		v := c.Visible
@@ -394,7 +403,7 @@ func (s *Swapper) Purge(jobID string, c PurgeCandidate) (Record, error) {
 	case errors.Is(err, fsops.ErrNameGone):
 		return r, s.save(&r, StateDone, "the name "+c.Path+" was already gone before the unlink; this run removed nothing")
 	case visible != "" && mismatchOf(err, visible):
-		return s.conflictPurge(r, VisibleNotCopy+" ("+err.Error()+")")
+		return s.conflictPurge(r, c.notVisible()+" ("+err.Error()+")")
 	case errors.Is(err, fsops.ErrMismatch), errors.Is(err, fsops.ErrBranches):
 		return s.conflictPurge(r, err.Error())
 	case errors.Is(err, fsops.ErrUnsupported):
@@ -510,6 +519,16 @@ func (s *Swapper) poolCopyCheck(r Record, c PurgeCandidate) string {
 // visible name no longer holds the verified copy at the moment of the unlink.
 const VisibleNotCopy = "the film's visible file is not the verified copy any more; the original is kept"
 
+// VisibleNotFilm is the same for the converted file of an undone replace.
+const VisibleNotFilm = "the film's visible file is not the one the undo or a later replace left there; the converted file is kept"
+
+func (c PurgeCandidate) notVisible() string {
+	if c.Kind == PurgeUndoneReplace {
+		return VisibleNotFilm
+	}
+	return VisibleNotCopy
+}
+
 // visibleCopyCheck reads the film's visible name c.Visible, never through a
 // symlink (fsops.IdentifyOwned), and returns "" while it holds the journaled
 // copy. Otherwise it returns why the original is kept, and whether that is a
@@ -522,13 +541,13 @@ func (s *Swapper) visibleCopyCheck(c PurgeCandidate) (why string, conflict bool)
 	case errors.Is(err, fsops.ErrUnsupported):
 		return "this platform cannot remove a name safely", false
 	case errors.Is(err, fs.ErrNotExist):
-		return VisibleNotCopy + " (" + c.Visible + " is gone)", true
+		return c.notVisible() + " (" + c.Visible + " is gone)", true
 	case errors.Is(err, fsops.ErrMismatch):
-		return VisibleNotCopy + " (" + err.Error() + ")", true
+		return c.notVisible() + " (" + err.Error() + ")", true
 	case err != nil:
-		return "the film's visible file " + c.Visible + " could not be read (" + err.Error() + "); the original is kept; the next run decides again", false
+		return "the film's visible file " + c.Visible + " could not be read (" + err.Error() + "); nothing was removed; the next run decides again", false
 	case !at.Same(c.VisibleIdentity):
-		return VisibleNotCopy + " (" + c.Visible + " holds another file)", true
+		return c.notVisible() + " (" + c.Visible + " holds another file)", true
 	}
 	return "", false
 }

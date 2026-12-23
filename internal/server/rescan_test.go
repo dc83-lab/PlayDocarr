@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -300,5 +301,50 @@ func TestNotifyArrRescanWarning(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	if n := len(rc.got()); n != 3 {
 		t.Fatalf("%d events", n)
+	}
+}
+
+// After a restart one *arr's list may be there while the one that manages the
+// file has none (it was still starting): the rescan reads that one before it
+// says that no *arr manages the file.
+func TestRescanReadsAnArrThatHasNoListYet(t *testing.T) {
+	var starting atomic.Bool
+	starting.Store(true)
+	f := &rescanRadarr{after: "/movies/Example Film (2020)/Example Film (2020).mkv"}
+	real := f.start(t)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if starting.Load() {
+			w.WriteHeader(503)
+			return
+		}
+		req, _ := http.NewRequest(r.Method, real+r.URL.RequestURI(), r.Body)
+		req.Header = r.Header
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			w.WriteHeader(502)
+			return
+		}
+		defer resp.Body.Close()
+		w.WriteHeader(resp.StatusCode)
+		io.Copy(w, resp.Body)
+	}))
+	defer proxy.Close()
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "[]") }))
+	defer other.Close()
+	s := rescanServer(t, proxy.URL, true)
+	conns, err := s.Connections()
+	if err != nil {
+		t.Fatal(err)
+	}
+	conns.Arr = append(conns.Arr, ArrConnection{ID: "r2", Kind: arr.KindRadarr, Name: "Radarr 4K", URL: other.URL, APIKey: "rk", PathMap: "/movies=/srv/media/movies4k"})
+	s.saveDoc(SettingConnections, conns)
+	s.readUnreadArr(context.Background(), conns.Arr)
+	if ix := s.ArrIndex(); ix == nil {
+		t.Fatal("the *arr that answers has no list")
+	}
+	starting.Store(false)
+	got := s.RescanAfter(context.Background(), fixqueue.RescanAsk{FixID: "f1", Event: fixqueue.RescanAfterFix, Path: rescanFilm})
+	if got == nil || got.State != arr.RescanOK || got.Connection != "r1" || f.sent() != 1 {
+		t.Fatalf("%+v, commands %d", got, f.sent())
 	}
 }

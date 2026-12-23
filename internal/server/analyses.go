@@ -1,8 +1,10 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/dc83-lab/playdocarr/internal/analysis"
@@ -122,6 +124,7 @@ func (s *Server) queueAnalyses(w http.ResponseWriter, r *http.Request) {
 // that cannot be read are refused with the reason; the worker must be on.
 func (s *Server) enqueueAnalyses(rep *Report, sourceIDs []string) (analysis.EnqueueResult, error) {
 	var targets []analysis.Target
+	sizes := map[string]int64{}
 	refused := []analysis.Refused{}
 	// An HDR10+ file is read only while its fix can run: reading a whole
 	// film for a fix that is switched off would only cost disk time.
@@ -155,6 +158,7 @@ func (s *Server) enqueueAnalyses(rep *Report, sourceIDs []string) (analysis.Enqu
 			t.SubtitleTrack = diagnose.FixTrack(x)
 		}
 		targets = append(targets, t)
+		sizes[t.SourceID] = x.File.Size
 	}
 	// Source ids are judged against the named report (the one a screen has
 	// open), else the latest; a report alone queues every file of it.
@@ -164,6 +168,7 @@ func (s *Server) enqueueAnalyses(rep *Report, sourceIDs []string) (analysis.Enqu
 				add(x, false)
 			}
 		}
+		targets = smallestOfEachKindFirst(targets, sizes)
 	} else {
 		byID := map[string]diagnose.Result{}
 		for _, x := range rep.Results {
@@ -200,6 +205,24 @@ func (s *Server) enqueueAnalyses(rep *Report, sourceIDs []string) (analysis.Enqu
 	}
 	res.Refused = append(refused, res.Refused...)
 	return res, nil
+}
+
+// smallestOfEachKindFirst orders a whole report's files: the smallest file of
+// each kind of question, then the rest by size. A person who waits for a first
+// test film then waits for a short read, not for whatever the report lists first.
+func smallestOfEachKindFirst(targets []analysis.Target, sizes map[string]int64) []analysis.Target {
+	slices.SortStableFunc(targets, func(a, b analysis.Target) int { return cmp.Compare(sizes[a.SourceID], sizes[b.SourceID]) })
+	seen := map[string]bool{}
+	first, rest := make([]analysis.Target, 0, len(targets)), []analysis.Target{}
+	for _, t := range targets {
+		if seen[t.Kind] {
+			rest = append(rest, t)
+			continue
+		}
+		seen[t.Kind] = true
+		first = append(first, t)
+	}
+	return append(first, rest...)
 }
 
 // reportFor returns the named report, or the latest one when id is empty.

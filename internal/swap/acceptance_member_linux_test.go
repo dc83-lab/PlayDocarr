@@ -101,14 +101,17 @@ func (e env) memberSuite(t *testing.T) {
 	t.Run("undo/import-before-exchange", e.undoReplaceImportBeforeExchange)
 	t.Run("undo/import-at-exchange", e.memberUndoImportAtExchange)
 	t.Run("fix-queue/exchange-publish", e.fixQueueExchangePublish)
-	t.Run("later-replace-refused", e.memberLaterReplaceRefused)
+	t.Run("fix-queue/replace-after-seeding", e.memberReplaceAfterSeeding)
+	t.Run("renumbered-after-seeding", e.renumberedSuite)
+	t.Run("fix-queue/import-at-the-copys-name", e.memberBesideImport)
+	t.Run("undo-side-by-side", e.memberUndoBeside)
 	t.Run("held-reader", e.memberHeldReader)
 	t.Run("stress", e.memberStress)
 	t.Run("partial", e.memberPartial)
 	t.Run("wrong-bind", e.memberWrongBind)
 	t.Run("shadow", e.memberShadow)
 	t.Run("mover", e.memberMover)
-	for _, cc := range slices.Concat(replaceCrashes, memberPurgeCrashes) {
+	for _, cc := range slices.Concat(replaceCrashes, memberPurgeCrashes, memberBesideCrashes) {
 		t.Run("crash/"+cc.name(), func(t *testing.T) { e.runCrash(t, cc) })
 	}
 	t.Run("pool-still-answers", e.poolStillAnswers)
@@ -406,13 +409,109 @@ func (e env) memberUndoImportAtExchange(t *testing.T) {
 	c.noUnfinished()
 }
 
-func (e env) memberLaterReplaceRefused(t *testing.T) {
-	c := e.newCase(t)
-	if r, err := c.replace(c.swapper(), swap.LaterReplaceJob("j1"), c.temp, c.orig); err == nil {
-		t.Fatalf("a replace after seeding ran on a member disk: %+v", r)
+// publishBeside publishes the copy beside the original on its disk, by the
+// pool's names, as the fix queue does for a film that still seeds.
+func (c *libCase) publishBeside(s *swap.Swapper, job string) (swap.Record, error) {
+	return s.PublishSiblingOnDisk(job, c.library(c.temp), c.library(c.sibling), copyVerified(c.temp).FullHash,
+		swap.DiskFolder{Dir: c.dir, ID: c.on.route.DirID})
+}
+
+func (c *libCase) besidePublished() files { return c.want(c.name, "A", c.sibling, "A'") }
+
+// The copy is published on the original's disk while a torrent's link holds the
+// original: one name there, seen by the pool under the identity journaled. Once
+// the link is gone both files are found through the pool again, on one disk, and
+// the exchange runs; its purge and its undo follow.
+func (e env) memberReplaceAfterSeeding(t *testing.T) {
+	for _, undo := range []bool{false, true} {
+		c := e.newCase(t)
+		seed := c.seedLink(e.root)
+		pub, err := c.publishBeside(c.swapper(), fixQueueJob)
+		if err != nil || pub.State != swap.StateDone || pub.Member != nil || pub.Path != c.library(c.sibling) {
+			t.Fatalf("side by side: %v %+v", err, pub)
+		}
+		c.check(c.besidePublished())
+		if now, err := fsops.Identify(pub.Path); err != nil || !now.Same(pub.NewFile) || now.Token != pub.NewFile.Token || now.Token == "" {
+			t.Fatalf("the pool shows %+v (%v), journaled %+v", now, err, pub.NewFile)
+		}
+
+		if err := os.Remove(seed); err != nil {
+			t.Fatal(err)
+		}
+		orig, route := plan(t, c.library(c.name))
+		cp, _ := plan(t, pub.Path)
+		if cp.Branch != orig.Branch || cp.Path != c.sibling || cp.Member.Links != 1 || cp.Member.Token != pub.NewFile.Token {
+			t.Fatalf("the copy is %+v, the original on %s", cp, orig.Branch)
+		}
+		verified := cp.Member
+		verified.FullHash = pub.NewFile.FullHash
+		later := swap.LaterReplaceJob(fixQueueJob)
+		held, _ := swap.Names(c.name, later)
+		done, err := c.swapper().ReplaceOnMember(later, orig.Path, cp.Path, orig.Member, verified, route)
+		if err != nil || done.State != swap.StateDone || done.Retention != held {
+			t.Fatalf("replace after seeding: %v %+v", err, done)
+		}
+		c.check(c.want(c.name, "A'", held, "A"))
+		done = c.confirm(done)
+		if undo {
+			u, err := c.swapper().UndoReplace(later+"-undo-x", done)
+			if err != nil || u.State != swap.StateDone {
+				t.Fatalf("undo: %v %+v", err, u)
+			}
+			c.check(c.want(c.name, "A", swap.UndoneName(c.name, later), "A'"))
+		} else {
+			c.purge("p1", done)
+			c.check(c.copyOnly())
+		}
+		c.noUnfinished()
 	}
-	c.check(c.untouched())
+}
+
+// Another program puts B under the copy's name first: B stays, and so does the
+// copy under its temp name.
+func (e env) memberBesideImport(t *testing.T) {
+	c := e.newCase(t)
+	if err := os.WriteFile(c.sibling, contentB, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := c.publishBeside(c.swapper(), "j1")
+	wantErr(t, err, swap.ErrConflict)
+	c.check(c.want(c.name, "A", c.sibling, "B", c.temp, "A'"))
 	c.noUnfinished()
+}
+
+// The undo of a copy still beside its original hides it by a rename on the same
+// disk; the pool then shows the hidden name under the identity journaled, which
+// is what its purge compares, and the purge removes it through the pool.
+func (e env) memberUndoBeside(t *testing.T) {
+	c := e.newCase(t)
+	pub, err := c.publishBeside(c.swapper(), "j1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := c.swapper().UndoKeepBoth("u1", pub, c.library(c.name))
+	if err != nil || u.State != swap.StateDone {
+		t.Fatalf("undo: %v %+v", err, u)
+	}
+	c.check(c.want(c.name, "A", c.undoneSibling, "A'"))
+	if now, err := fsops.Identify(u.Quarantine); err != nil || !now.Same(u.NewFile) {
+		t.Fatalf("the pool shows %+v (%v), journaled %+v", now, err, u.NewFile)
+	}
+	p, err := c.swapper().Purge("p1", swap.PurgeCandidate{Kind: swap.PurgeUndoneCopy, Job: "j1", Path: u.Quarantine, Identity: u.NewFile})
+	if err != nil || !swap.PurgeRemoved(p) {
+		t.Fatalf("purge: %v %+v", err, p)
+	}
+	c.check(c.want(c.name, "A"))
+	c.noUnfinished()
+}
+
+// memberBesideCrashes: the publish beside the original on its disk, killed at
+// each point. The restart finishes it by the same rename, one name each.
+var memberBesideCrashes = []crashCase{
+	{swap.OpKeepBoth, "journal:planned:before", false, 0, nil, untouchedP},
+	{swap.OpKeepBoth, "journal:planned:after", false, 1, nil, picture((*libCase).besidePublished)},
+	{swap.OpKeepBoth, "journal:done:before", false, 1, nil, picture((*libCase).besidePublished)},
+	{swap.OpKeepBoth, "journal:done:after", false, 0, nil, picture((*libCase).besidePublished)},
 }
 
 // --- (a) a program holds the old file open through the pool -----------------

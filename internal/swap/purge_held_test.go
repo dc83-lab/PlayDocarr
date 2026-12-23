@@ -22,14 +22,12 @@ func withHeldUnlink(t *testing.T) {
 	t.Cleanup(func() { heldOriginalUnlinkOn = was })
 }
 
-// The unlink of a held original is off in this build. Turning it on is a
-// decision of its own, together with the planner's switch in internal/purge
-// (docs/decisions/2026-12-18-held-original-purge-evidence.md, item 6): this
-// test changes only with it.
-func TestTheHeldOriginalUnlinkSwitchIsOff(t *testing.T) {
-	if heldOriginalUnlinkOn {
-		t.Fatal("heldOriginalUnlinkOn is on")
-	}
+// withoutHeldUnlink turns it off for one test: the way back a release has.
+func withoutHeldUnlink(t *testing.T) {
+	t.Helper()
+	was := heldOriginalUnlinkOn
+	heldOriginalUnlinkOn = false
+	t.Cleanup(func() { heldOriginalUnlinkOn = was })
 }
 
 func heldCandidate(dir string) PurgeCandidate {
@@ -40,11 +38,12 @@ func heldCandidate(dir string) PurgeCandidate {
 			FullHash: "full"}}
 }
 
-// Off (every release of part 1), a held original is never handed to the
+// Off, a held original is never handed to the
 // unlink, whatever its shape; on, only under a held original's name.
 func TestPurgeCheckHeldOriginalFollowsTheSwitch(t *testing.T) {
 	dir := t.TempDir()
 	c := heldCandidate(dir)
+	withoutHeldUnlink(t)
 	if why := purgeCheck("p1", c); !strings.Contains(why, "listed only") {
 		t.Fatalf("switch off: %q", why)
 	}
@@ -63,7 +62,7 @@ func TestPurgeCheckHeldOriginalFollowsTheSwitch(t *testing.T) {
 		t.Fatal("a held original without the copy's name was accepted")
 	}
 	if why := purgeCheck("p1", PurgeCandidate{Kind: PurgeUndoneReplace, Job: "j1", Path: notHeld.Path}); why == "" {
-		t.Fatal("the switch must not open an undone replace")
+		t.Fatal("an undone replace without the film's name was accepted")
 	}
 }
 

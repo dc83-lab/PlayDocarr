@@ -3,7 +3,8 @@
 //
 // The no-overwrite invariant: a library path is never the target of a plain
 // rename, a copy-over or an unlink. Names change only through Exchange (two
-// existing names swap atomically), MoveNoReplace (fails if the target exists)
+// existing names swap atomically; Pair.Exchange is the same swap made through
+// the pair's own open folder), MoveNoReplace (fails if the target exists)
 // and LinkNoReplace (a second name for a file, fails if the target exists).
 // Everything else in the code base must go through these.
 //

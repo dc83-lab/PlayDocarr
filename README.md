@@ -5,13 +5,14 @@
 
 **Finds the files that make Jellyfin, Emby or Plex transcode on your TV, phone or streaming box, shows why with
 evidence, and fixes them with the least lossy change** — advice first, a lossless rewrite next, a
-lossy one only with your yes. Every fix is a verified copy beside the original, and can be undone.
+lossy one only with your yes. Every fix is a verified copy. It sits beside the original or, where you
+choose it, takes its place; you can undo it as long as the original is kept.
 
 ![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue)
 ![Go 1.26](https://img.shields.io/badge/go-1.26-00ADD8)
 ![Status: early](https://img.shields.io/badge/status-early-orange)
 
-<p align="center"><img src="docs/screenshots/home.png" width="820" alt="Home: for the Living room TV, 8 files play directly and 9 will not; two decisions wait — a test copy to check on the TV, and a lossy fix to approve"></p>
+<p align="center"><img src="docs/screenshots/home.png" width="820" alt="Home: two decisions wait for the Living room TV — a test copy to check on the TV, and a lossy fix to approve"></p>
 
 ## Why
 Your media server transcodes when the device cannot play a file as it is: the picture is
@@ -49,15 +50,19 @@ never makes your library smaller.
 | Dolby Vision profile 7 (full enhancement layer) → 8.1 | the enhancement layer's picture data | only with your yes, per plan |
 
 ## What it changes on your disk
-Nothing until you allow fixes for a library on the page. Then it **adds** a copy next to the
-original — `Film (2020) - direct play.mkv` beside `Film (2020).mkv` — and your media server shows
+Nothing until you allow fixes for a library on the page: every library starts as *report only*. With
+*Keep both* it **adds** a copy next to the original — `Film (2020) - direct play.mkv` beside `Film
+(2020).mkv` — and your media server shows
 both as versions of one film. The copy appears only after it is verified: frames, duration,
 timestamps, tracks, Dolby Vision profile and non-black picture samples, never just "the tool
-exited 0". **The original is never changed, replaced or deleted in this version** (replacing is [in testing](#whats-next)). Undo hides the
-copy at once and deletes it after the library's retention days. Library files change only through
-atomic no-overwrite renames; the only files the service ever deletes are its own (an undone copy,
-its own unfinished partial, the hidden test folder it makes at each start). Nothing leaves your
-machine: no telemetry, no cloud component.
+exited 0". Undo hides the copy at once; it is deleted after the library's retention days.
+
+**An original is replaced only in a library where you chose *Replace*** ([how it works](#replacing-originals)).
+The copy then takes the film's name, and the original stays hidden beside it, unchanged, so you can undo.
+It is deleted only after the days you chose and only when every safety check passes, or when you ask for
+it yourself (*Delete original*). Library files change only through atomic no-overwrite renames. Apart from
+such an original, the service deletes only its own files: an undone copy, its own unfinished partial, the
+hidden test folder it makes at each start. Nothing leaves your machine: no telemetry, no cloud component.
 
 ## Works with
 | | Status |
@@ -68,7 +73,7 @@ machine: no telemetry, no cloud component.
 | Any playback app | learned from what it played; Jellyfin's Android TV app can also send its own device report |
 | Device profiles | see the table below — [add yours](profiles/README.md) |
 | Radarr, Sonarr | optional: rescan after a fix and an undo (then confirm which file they manage), "On Import" webhook as a hint (off by default); tested on real Radarr and Sonarr instances |
-| qBittorrent | optional, read-only: is a file still seeding, so its original is kept; tested on a real instance (the answer matters once a library replaces originals) |
+| qBittorrent | optional, read-only: is a file still seeding, so its original is kept; tested on a real instance (the answer matters in a library that replaces originals) |
 | Docker image | amd64 and arm64, with FFmpeg, MKVToolNix, dovi_tool and hdr10plus_tool inside |
 
 What each player app did with each format on a real box: [docs/players.md](docs/players.md).
@@ -101,7 +106,7 @@ Or with Docker Compose, as `compose.yaml`:
 ```yaml
 services:
   playdocarr:
-    image: ghcr.io/dc83-lab/playdocarr:latest   # or a version tag, e.g. :1.0.0
+    image: ghcr.io/dc83-lab/playdocarr:latest   # or a version tag, e.g. :1.1.0
     container_name: playdocarr
     restart: unless-stopped
     # Optional: run as the user that owns the library, so fixed copies are owned like the
@@ -149,7 +154,7 @@ for file analysis, mkvmerge and mkvpropedit as well for fixes, hdr10plus_tool fo
 <td><img src="docs/screenshots/devices.png" width="400" alt="Devices: the Living room TV, the fixes it remembers as playing right, and the players seen on the media server"><br>Devices: what each device was seen to play.</td>
 <td><img src="docs/screenshots/library.png" width="400" alt="Library: 9 files will not play directly, each with its reason and fix type"><br>Library: every file, its reason and its fix.</td>
 </tr><tr>
-<td><img src="docs/screenshots/cleanup.png" width="400" alt="Settings, Cleanup: hidden undone copies, one waiting until its date and one eligible, and the button that deletes the eligible ones"><br>Cleanup: undone copies are deleted only by a purge you start.</td>
+<td><img src="docs/screenshots/cleanup.png" width="400" alt="Settings, Cleanup: hidden undone copies, one waiting until its date and one eligible, and the button that deletes the eligible ones"><br>Cleanup: undone copies are deleted by a purge you start, or by themselves in a library where you agreed to it.</td>
 <td><img src="docs/screenshots/share.png" width="400" alt="Settings, Share results: the report exactly as it would be posted, with no titles, paths or names"><br>Share results: opt-in, you see and post every report yourself.</td>
 </tr></table>
 
@@ -165,14 +170,16 @@ where the remedy depends on what is inside the file, reads the file first. Detai
 [user guide](docs/user-guide.md#where-the-evidence-comes-from).
 
 ## FAQ
-**Does it delete or replace my files?** No. This version only adds verified copies beside the
-originals. Replacing them is in testing and planned for a later release: [what's next](#whats-next).
+**Does it delete or replace my files?** Not unless you choose it. Every library starts as *report only*;
+*Keep both* only adds verified copies beside the originals. *Replace* puts the copy in the original's place
+and deletes the original later, under strict conditions: [replacing originals](#replacing-originals).
 
 **Does it re-encode video?** The lossless fixes rewrite the container and the HDR metadata, never
 the picture. The lossy fix drops a Dolby Vision enhancement layer; it still does not re-encode
 the base picture, and it runs only with your yes.
 
-**How much disk space does it need?** A copy is about the size of its original, and the page
+**How much disk space does it need?** A copy is about the size of its original, so a fixed film takes
+twice its space until its original is deleted (with *Keep both*, for as long as you keep both). The page
 says before a plan starts whether the copies fit, keeping a reserve you set free.
 
 **Emby or Plex?** Both are supported. Each was tested on a real server with one device and
@@ -183,18 +190,30 @@ playing.
 
 **Why not Tdarr or Unmanic?** They transcode a library by rules you write. PlayDocarr
 starts from one device, finds only what that device cannot play, says why, prefers advice and
-lossless fixes, and keeps the original.
+lossless fixes, and keeps the original unless you choose to replace it.
 
 **My device is not listed.** It does not need to be: watch a few films and it learns from what
 the device did. A curated profile makes the first report sharper — [add one](profiles/README.md),
 or share what your players did ([how](docs/user-guide.md#sharing-what-your-players-did)).
 
-## What's next
-**Replacing the original with the fixed copy**, so a fixed film no longer takes its space twice. It is
-written and in testing now, switched off in this version, and planned for a later release. Its safety test
-already passes in CI on ext4, XFS and Btrfs; what remains is closing the known gaps and a trial on a real
-library. It will be off by default and chosen per library, and the original is kept for undo for as long
-as you set. No date: it ships when it is proven safe.
+## Replacing originals
+With *Replace*, a fixed film stops taking its space twice. It is off by default and chosen per library.
+- **When.** Film by film (recommended): a film that is not seeding is replaced at once; one that still
+  seeds, or that nothing can tell about, gets a copy beside it and is replaced after seeding ends. Or every
+  film at once: seeding goes on from the hidden original. The page counts how many films are in each group.
+- **Undo.** The original is held hidden beside the film for the days you choose. While it is held, undo
+  gives it its name back.
+- **Deletion.** The original goes by itself only when the days are up, this kind of fix is confirmed on your
+  device, this very copy was seen playing directly there, no "something was wrong" is open, nothing else
+  links to the original, and the copy still matches its recorded checksum. Otherwise it stays, and
+  Settings → Cleanup says why.
+- **Where it cannot.** Not in a library a torrent client seeds from directly, nor where the filesystem
+  refuses a safe swap. On a mergerfs pool you first turn on *Replace through the pool's disk*, and *Delete
+  original* is not available there. A changed file type, an added audio track and an SRT file always stay
+  beside the original.
+
+This is new. Its safety test passes in CI on ext4, XFS, Btrfs and mergerfs pools; on real hardware it has run
+only on the project's own test bed. Start with one library, and keep the originals for a while.
 
 ## Documentation
 - [User guide](docs/user-guide.md) — the screens, what the verdicts mean, what is safe.

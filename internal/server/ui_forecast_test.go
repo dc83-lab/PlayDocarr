@@ -24,7 +24,7 @@ func TestUIFirstRunForecastQuestion(t *testing.T) {
 		"const FORECAST_QUESTION = 'Ask Jellyfin how each file would play on your player?';",
 		`const FORECAST_ABOUT = "The service asks Jellyfin's own dry run, inside the work window, one question every few seconds; no film is streamed. `+
 			`It is the stronger evidence: with it on, a fix for a player waits for Jellyfin's answer or for the film being played there.";`,
-		"const WIZARD = [wizSignIn, wizServer, wizDevice, wizForecast, wizReport, wizOriginals, wizDone];",
+		"const WIZARD = [wizSignIn, wizServer, wizDevice, wizForecast, wizReport, wizOriginals, wizConsent, wizAlert];",
 		"3: wireWizForecast,")
 	mustContain(t, "wizardState", slice(t, js, "async function wizardState() {", "\n}\n"),
 		"api('/settings/forecast')",

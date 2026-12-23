@@ -71,6 +71,7 @@ func originalsServer(t *testing.T) (string, *originalsStub) {
 // route answers 409 replace_gate_closed with the plain reason, and the worker
 // is never asked.
 func TestOriginalsRoutesWhileTheGateIsShut(t *testing.T) {
+	shutGate(t)
 	url, st := originalsServer(t)
 	for _, c := range [][3]string{
 		{"GET", "/originals", ""},

@@ -3,12 +3,15 @@ info:
   title: playdocarr API
   version: 0.1.0
   description: >
-    No operation changes an original. The one write is a fix's verified copy, published
-    next to its original (keep-both) and only in a library whose placement preset is
-    side_by_side; an undo gives that copy a hidden name. The one removal is the retention
-    purge of an undone copy's hidden names, which a person starts (POST /purge/runs), or
-    which runs by itself on a library whose owner gave the purge consent in advance
-    (auto_purge, PUT /settings/originals/{root}). Replace stays disabled in this version.
+    No operation changes an original's data. The one new file is a fix's verified copy (or subtitle
+    file). A library starts as report_only and is not written to. With side_by_side the copy is
+    published next to its original; with a replace preset, which only the owner chooses, it takes
+    the original's name and the original is held under a hidden name. An undo hides the copy and
+    gives a held original its name back. The one removal is the retention purge: of undone
+    copies, of a held original once every rule for it passes, and of an original a person asked
+    to delete. A person starts it (POST /purge/runs), or it runs by itself on a library
+    whose owner gave the purge consent in advance (auto_purge, PUT /settings/originals/{root}) and
+    for an original a person asked to delete.
     All clients (web page, CLI, agent tools) use exactly this API.
 servers:
   - url: /api/v1
@@ -22,7 +25,8 @@ paths:
       summary: Liveness, version and mode
       description: >
         mode is "keep-both" and writes_enabled is true when the fix worker runs, otherwise
-        "report-only" and false; replace is never enabled in this version. fixes says whether
+        "report-only" and false; mode stays "keep-both" also where a library replaces its originals
+        (fixes.replace_enabled says that this version can). fixes says whether
         the fix worker is on, with the same reason codes as analysis plus library_read_only;
         remedies_off lists the remedies refused even while it is on, each {remedy, code}
         (code switched_off: the remedy's switch is off — hdr10plus_to_hdr10 is off when
@@ -565,8 +569,13 @@ paths:
         original will be deleted and that the dropped picture data cannot come back. A
         report-wide request skips lossy files silently, and one named without
         the approval is refused (lossy_needs_approval). X-DPD-Client (web | cli | mcp) labels the
-        approval; it is informational, not a security boundary. A file whose library is report_only, or set to a replace
-        preset, is refused; side_by_side is the only preset that acts. Queued fixes run one
+        approval; it is informational, not a security boundary. A file whose library is
+        report_only is refused. side_by_side puts the copy beside the original; a replace preset puts
+        it under the original's name and holds the original for undo, or refuses with the reason where
+        the library's disk cannot exchange two files safely. Under a replace preset the copy still goes
+        beside the original for a remux or an added track (always); for a film still seeding under
+        wait_for_one_link, until seeding ends (later_replace on the fix); and on a pool that can replace
+        only through its disks while member_disk_replace is off (placement_note on the fix). Queued fixes run one
         file at a time, only inside the work window and outside blackouts, within the nightly
         limit, while nothing plays, and never beside file analysis. One request is one batch:
         its first copy is the canary and the rest wait until a person confirms it
@@ -649,7 +658,7 @@ paths:
         "200":
           description: >
             worker {on, off_reasons, running {id, title, since}, waiting {reason:
-            outside_window | no_consent | nightly_limit | canary | other_work |
+            outside_window | no_consent | nightly_limit | no_space | canary | other_work |
             settings_invalid | store_error | journal_replay | start_recovery | purge_reading | playback | media_server_unreachable |
             quiet_period | server_version_untested, detail, since, next}, tonight_bytes, pool_visibility (see the schema below), remedies_off [{remedy, code, reason}]
             (the remedies refused although fixes are on; see the remedies_off schema below)}, counts by state (queued, running,
@@ -722,7 +731,8 @@ paths:
             scan listed it apart as forecast and the forecast had a tile_advice, tile_note carries that advice.
             A done copy published side by side that waits to replace its original once seeding ends
             carries later_replace {links, single_link_scans (quiet scans in a row), last_scan, note,
-            stopped, stopped_at, seeding}; seeding (schema SeedingAnswer) is the latest scan's answer and
+            stopped, stopped_at, seeding, failed_proofs (whole reads of renumbered files that ended without an
+            answer; the third stops the replace)}; seeding (schema SeedingAnswer) is the latest scan's answer and
             says which signal held the original (the link count's own answer when no qBittorrent is
             connected with hold while seeding on). A copy whose test did not pass stops at its next scan.
             When that later replace, or a delete of the original, ends without knowing where the copy
@@ -923,8 +933,9 @@ paths:
         treat alike still get an answer. The library scan after the copy is published settles it (GET /fixes).
         The only question put to the media server is its version; server_version is "" when it
         could not say. original_note is set only on a library that replaces originals (and only while
-        replace is offered): it says when the original will be deleted and, since this is what a person
-        reads before approving a lossy fix, that the picture data the fix drops cannot come back.
+        replace is offered): it says when the original may be deleted at the earliest and, for a lossy fix, that the
+        picture data the fix drops cannot come back. It is absent for a remux and an added audio track:
+        their original always stays beside the copy.
         sidecar is true when the file's fix is srt_sidecar: copy_name is then the SRT file's expected
         name ("<film>.<language>[.forced].srt", the language as the media server lists the track; the fix
         reads it from the file itself), tile is together and default_version original (no second
@@ -1082,12 +1093,16 @@ paths:
   /fixes/{id}/undo:
     post:
       x-dpd-role: owner
-      summary: Undo one finished side-by-side fix — its copy leaves the library at once, the original is untouched.
+      summary: Undo one finished fix — its copy leaves the library at once; an original it had replaced gets its name back.
       description: >
         The copy of the fix (id as in GET /fixes) gets a hidden name in its folder (".<name>.dpd-undone-<job>"),
         so the media server no longer lists it after its next library scan; it stays on disk
         under that name until the retention purge removes it once the library's retention days have passed: a
-        run a person starts (POST /purge/runs), or the automatic run on a library with the purge consent (GET /fixes says when: purge_at). The original is never touched. On a library root without a no-replace rename (some union
+        run a person starts (POST /purge/runs), or the automatic run on a library with the purge consent
+        (GET /fixes says when: purge_at). An original next to the copy is never touched. A copy that
+        took its original's name is exchanged back while the original is held (op undo_replace): the original gets
+        its name again and the copy the hidden one. Once that original was deleted the fix is
+        not_undoable. On a library root without a no-replace rename (some union
         filesystems), the copy's visible name is unlinked instead, and only when its hidden second name from
         the publish is the same file, matches the journal and is neither an original nor a held original
         (docs/decisions/2026-11-22-undo-copy-on-link-only-roots.md); the data stays under the hidden name until
@@ -1103,13 +1118,14 @@ paths:
         copy's device or inode, the copy is still recognised when its size, mtime, sampled bytes and journaled
         provenance token (user.dpd.token) are unchanged, and on a link-only root only while both names are one
         current file with at least two links; never on a FUSE union other than mergerfs
-        (docs/decisions/2026-12-16-file-identity-across-reboots.md). Every step is journaled (GET /journal, op undo_keep_both); an undo a crash interrupted is
+        (docs/decisions/2026-12-16-file-identity-across-reboots.md). Every step is journaled (GET
+        /journal, op undo_keep_both or undo_replace); an undo a crash interrupted is
         finished at the next start, or by asking for the same undo again. The undo runs at once: it is a rename,
         not a conversion, so it does not wait for the work window, a blackout's end or an idle server. It never
         runs while a fix runs on the same library root, nor while the retention purge reads a name of the same
         fix, or one in the film's folder, whole (minutes on a film); and no fix starts while it runs. One fix per call: there
-        is no undo of a whole library. The undo of a replace is not offered (replace is disabled in this
-        release). The owner's route; an agent undoes through POST /agent/fixes/{id}/undo, which follows the
+        is no undo of a whole library. The owner's route; an agent undoes through POST
+        /agent/fixes/{id}/undo, which follows the
         same rules plus agent_may_undo and at most one fix per plan (batch) and one per 24 hours. A request
         labelled X-DPD-Client: mcp is held to that limit too. For a subtitle file written beside its film
         (remedy srt_sidecar) "the copy" above is the subtitle file: the undo removes the subtitles from the
@@ -1131,9 +1147,10 @@ paths:
         "404": {description: "not_found: no such fix"}
         "409":
           description: >
-            not_undoable: the fix has no finished side-by-side copy (it is queued, running, failed, refused or
-            undone already, its publication is not done, or it is a replace: "replace is disabled in this
-            release"). busy: a fix runs on the same library root, or the retention purge is reading a name of
+            not_undoable: the fix has no finished copy to undo (it is queued, running, failed, refused or
+            undone already, its publication is not done, or its copy has the film's name and no original
+            is held to put
+            back). busy: a fix runs on the same library root, or the retention purge is reading a name of
             this fix, or one in the film's folder, whole; undo when it ends. fixes_off: fixes are
             switched off (PLAYDOCARR_FIX=off), and an undo changes the library too. refused: the swap step refused and
             nothing was changed; undo is the journal record. State refused (a link-only root whose checks did
@@ -1185,6 +1202,73 @@ paths:
         "404": {description: "not_found: no such fix"}
         "409": {description: "not_awaiting_confirmation: not a published canary waiting for an answer"}
         "503": {description: this server runs without fixes}
+  /first-fix:
+    get:
+      x-dpd-role: read
+      summary: >
+        The consent card: the test films the first fixes would make for a device, one per kind of
+        fix, with their sizes against the free space, when they start, what happens to the
+        originals and what waits. It changes nothing.
+      description: >
+        The kinds and the test film of each are those of a test-first plan of the device's latest
+        report (POST /plans). A kind the device has confirmed needs no test and is not listed. The
+        test film is the usual choice when the batch fits with it, else the smallest film of the
+        kind that fits. When that does not fit, can_allow is false and space says what is short. The films run one after another, so what a filesystem needs is every
+        copy that stays plus the largest working space of one film; libraries on one filesystem are
+        counted once, and an original that a later purge would delete is never counted as free.
+      parameters:
+        - {name: device_id, in: query, required: true, schema: {type: string}, description: a device id or name}
+      responses:
+        "200": {description: the card, content: {application/json: {schema: {$ref: "#/components/schemas/FirstFix"}}}}
+        "400": {description: "bad_request: no device_id"}
+        "404": {description: "unknown_device; not_found: the device has no report yet"}
+        "500": {description: "store_error"}
+        "502": {description: "media_server_error"}
+        "503": {description: "plans_unavailable: this server runs without fixes"}
+    post:
+      x-dpd-role: owner
+      summary: >
+        Allow the test fixes: gives the one-time lossless consent, marks the card accepted and
+        queues exactly the named test films, all or nothing.
+      description: >
+        The films must be ones the card offers (films or alternatives of a kind), at most one per kind.
+        A kind left out is not fixed and stays out of the plan. The kind's other films wait in the
+        same plan until its test is answered. A film whose fix loses something is never allowed here: it needs its own
+        approval. A purge consent given with the originals choice acts only once this
+        card is accepted. films may be empty only when the lossless consent is given already and
+        no test film is left (can_allow is then true with no film of the batch): it accepts the card and queues nothing.
+        Only the owner in person: not through the MCP bridge. When anything is refused, no consent is given and
+        nothing is queued.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [report_id, device_id, films]
+              properties:
+                report_id: {type: string, description: the card's report_id}
+                device_id: {type: string}
+                films: {type: array, items: {type: string}, description: "item_id of each test film, one per kind"}
+      responses:
+        "200":
+          description: allowed; the fixes queued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [fixes]
+                properties:
+                  fixes: {type: array, items: {type: object}, description: "the queued fixes, as in GET /fixes"}
+                  plan_id: {type: string, description: "the plan that holds them and the waiting films; absent when films was empty"}
+        "400": {description: "bad_request: not JSON, an unknown field, no report_id or device_id"}
+        "403": {description: "person_only: asked through the MCP bridge; role_forbidden or agent_namespace_only: another token"}
+        "404": {description: "unknown_device; not_found: the device has no report"}
+        "409": {description: "nothing was saved or queued: report_changed (the device has a newer report), film_not_eligible (a film is not offered any more, is queued or fixed already, changed on disk, or two films test one kind; item_id names it), needs_approval (the film's fix loses something), no_test_films (no film named), no_space (short_bytes, and space as in the card), space_unknown (the free space could not be read), originals_unanswered (every film to test is in a library with no originals choice; the message names them), fixes_off, server_version_untested"}
+        "500": {description: "store_error: the local database failed; no consent was given"}
+        "502": {description: "media_server_error"}
+        "503": {description: "plans_unavailable"}
   /plans:
     post:
       x-dpd-role: owner
@@ -1607,7 +1691,7 @@ paths:
       summary: The placement journal, read-only — every library change planned or made, newest change first
       description: >
         Each placement (a verified copy published next to its original, the undo of one
-        (POST /fixes/{id}/undo), and later a replace) is journaled before it is made and its
+        (POST /fixes/{id}/undo), a replace and its undo) is journaled before it is made and its
         record is updated as it advances. At start the service finishes the placements an
         earlier run left unfinished, trusting what is on disk over the journal, before the fix
         worker takes new work. Nothing is started from the journal.
@@ -1792,13 +1876,14 @@ paths:
       summary: The retention purge's list — always a dry run; nothing is removed
       description: >
         Every hidden name the service left behind that the journal accounts for: an undone copy's
-        hidden name, the hidden second name of an undone copy (link-only roots), and, listed only,
-        the hidden second name of a live copy, a verified copy kept after a failed publish, and held
-        originals (their own rules, below). Each item has a state — eligible (a run may remove it now),
+        hidden name, the hidden second name of an undone copy (link-only roots), the converted file of an undone
+        replace, held originals (their own rules, below), and, listed only, the hidden second name of a live copy
+        and a verified copy kept after a failed publish. Each item has a state — eligible (a run may remove it now),
         waiting (the retention days have not passed, a fix runs on the same library root, the root's
         probe did not pass, or an unfinished record touches the file), needs_person (a conflict, a
-        kept copy or a name the journal disagrees on: the purge never removes it on its own), kept
-        (never removed in this release, or held for good) or gone — and the reason in plain words. on is false while
+        kept copy or a name the journal disagrees on: the purge never removes it on its own), kept (the
+        service never removes it as things stand, or it is held for good) or gone — and the reason in
+        plain words. on is false while
         fixes are switched off (PLAYDOCARR_FIX=off): a run changes the library too, so it is refused then,
         while this list is still shown. last_run is the newest run's summary, null when there was none.
         plan_hash names the set of eligible names in this list ("" when none is eligible); a run is
@@ -1808,9 +1893,9 @@ paths:
         replace parked under its hidden name) is judged on its own rules: its time counted from the
         journaled exchange, every kind its fix applied confirmed on the device, no open conflict, no
         other link, a copy never renumbered by a reboot, and a direct play of this very copy on record (its
-        test's, or its own seen since it took the film's name); it is listed kept, waiting or needs_person
-        with the reason, and the automatic purge of held originals is switched off in this release, so
-        one that passes every rule is still kept ("would be eligible"). Its held (schema HeldView) answers
+        test's, or its own seen since it took the film's name); it is eligible once every rule passes, and
+        listed kept, waiting or needs_person with the reason until
+        then. Its held (schema HeldView) answers
         every rule, names the open complaints and says what a person can do. The list changes nothing in the
         library, but building it may record on a fix that its replaced copy was superseded before it was
         seen playing (superseded_unseen_at in GET /fixes), which keeps that original for good.
@@ -1858,9 +1943,11 @@ paths:
         undone copy renumbered by a reboot is read whole (that name is then acted on as refused, nothing
         removed, waiting set), and stops
         at the first conflict; a name a conflict stopped needs a
-        person before any run touches it again. Originals, visible copies and the hidden second name of
-        a live copy are never removed; the one original a run removes is one a person asked to delete
-        (released_original, POST /fixes/{id}/delete-original), already out of the library's view. A run here is started by a person, and it is kept as a run summary
+        person before any run touches it again. Visible copies, originals in the library's view and the
+        hidden second name of
+        a live copy are never removed; a run removes an original only under its held name: a replace's, once every
+        rule passes (held_original), or one a person asked to delete (released_original, POST
+        /fixes/{id}/delete-original). A run here is started by a person, and it is kept as a run summary
         (who, removed, freed bytes, conflict, why it stopped; no paths). The only other run is automatic:
         on a library whose owner gave the purge consent in advance (auto_purge), the server runs this same
         purge for that library alone once a name is eligible and nothing plays (one quiet check, more in a
@@ -1931,7 +2018,7 @@ paths:
         left, or may have left, the original away from the film's name; the copy may then hold that name
         (replaced true). A copy whose scans never found its original seeding is in neither list. For a
         caller other than the owner the reason and the note never name the torrent, and where names no path. It changes
-        nothing. While the replace gate is shut (every release so far) both lists are empty.
+        nothing. In a build whose replace gate is shut (replace_enabled false) both lists are empty.
       responses:
         "200":
           description: the waits
@@ -1992,8 +2079,8 @@ paths:
         before that identity was kept, the library's filesystem refused the trial exchange or has no no-replace rename, or an
         earlier exchange of this copy did not end cleanly. list_token names the eligible list; POST
         /originals takes it. It changes nothing. The owner's: agents get no route about deleting
-        originals and no MCP tool. While the replace gate is shut (every release so far) it answers 409
-        replace_gate_closed, and the web page says "not offered in this version".
+        originals and no MCP tool. In a build whose replace gate is shut it answers 409
+        replace_gate_closed.
       responses:
         "200":
           description: the films, eligible first
@@ -2010,7 +2097,7 @@ paths:
                   list_token: {type: string, description: names the eligible list; empty when none is eligible}
                   max_per_request: {type: integer, description: the most films one request acts on (20)}
         "403": {description: "agents_cannot_delete: the request is labelled as the agent client (X-DPD-Client: mcp)"}
-        "409": {description: "replace_gate_closed: deleting originals is not offered in this version (replace_enabled false, message says why)"}
+        "409": {description: "replace_gate_closed: this build does not offer deleting originals (replace_enabled false, message says why)"}
         "503": {description: this server runs without fixes}
     post:
       x-dpd-role: owner
@@ -2057,7 +2144,7 @@ paths:
         "403": {description: "agents_cannot_delete: the request is labelled as the agent client (X-DPD-Client: mcp); cross_site: without a token, a browser request from another site (any write route)"}
         "409":
           description: >
-            replace_gate_closed: not offered in this version. list_changed: the eligible list is not the
+            replace_gate_closed: this build does not offer it. list_changed: the eligible list is not the
             one of the list_token sent; nothing was changed (the body is the list as it stands now).
             not_deletable: a film may not be deleted now (message says why, fix_id names it). fixes_off,
             busy (a purge run has not ended), waiting_idle: as for POST /purge/runs; nothing was changed.
@@ -2866,7 +2953,7 @@ paths:
                     clear: {type: array, items: {type: string, enum: [token]}}
                 events:
                   type: array
-                  description: "kinds that are sent; a digest follows finding, a test-send is always sent; purge = a person's retention purge run ended (counts only, never a path); seeding = copies started waiting for seeding to end before they replace their originals, or such waits ended (one batched message, titles only; never sent while the replace gate is shut). An arr_warning (Radarr or Sonarr manages another file than expected, or none, after a fix, a replace or an undo, or still describes the file a replace or its undo took away) is always sent, like a decision."
+                  description: "kinds that are sent; a digest follows finding, a test-send is always sent; purge = a retention purge run ended, a person's or an automatic one (counts only, never a path); seeding = copies started waiting for seeding to end before they replace their originals, or such waits ended (one batched message, titles only; never sent while the replace gate is shut). An arr_warning (Radarr or Sonarr manages another file than expected, or none, after a fix, a replace or an undo, or still describes the file a replace or its undo took away) is always sent, like a decision."
                   items: {type: string, enum: [finding, job_done, job_failed, purge, seeding]}
                 external_base_url: {type: string, description: "http(s) address of this page for links; no credentials; empty = no links, and decision notices go only to Telegram (with their buttons), not to the webhook"}
                 include_paths: {type: boolean, description: "send file paths, not only titles (default false)"}
@@ -2952,7 +3039,7 @@ paths:
                 properties:
                   libraries: {type: array, items: {$ref: "#/components/schemas/Library"}}
                   presets: {type: array, items: {type: string}, description: in the order to list them}
-                  replace_enabled: {type: boolean, description: "false in every release so far: replace presets can be chosen but cannot act (§2.13)"}
+                  replace_enabled: {type: boolean, description: "true since 1.1; false = replace presets cannot act in this build (§2.13)"}
                   replace_layouts: {type: array, items: {type: string}, description: library layouts under which replace is expected to work (shown at onboarding)}
   /settings/placement/{root}:
     put:
@@ -2999,7 +3086,18 @@ paths:
                   libraries: {type: array, items: {$ref: "#/components/schemas/OriginalsLibrary"}}
                   choices: {type: array, items: {type: string}, description: the choices a PUT takes}
                   suggested_keep_days: {type: array, items: {type: integer}, description: "the hold periods to offer: at once (0), 3 and 14 days; any 0 to 36500 is accepted"}
-                  replace_enabled: {type: boolean, description: "false in every release so far: only keep_both can be chosen"}
+                  replace_enabled: {type: boolean, description: "true since 1.1; false = replace cannot be chosen in this build"}
+                  replace_ways:
+                    type: array
+                    description: the two ways to replace, as every client offers them (replace_when)
+                    items:
+                      type: object
+                      required: [way, preset, recommended, text]
+                      properties:
+                        way: {type: string, enum: [per_film, at_once]}
+                        preset: {type: string, description: the placement preset it sets}
+                        recommended: {type: boolean}
+                        text: {type: string, description: what it does, for a person}
   /settings/originals/{root}:
     get:
       x-dpd-role: read
@@ -3019,11 +3117,13 @@ paths:
         Choose what happens to the original in one library. This is the web page's one control of
         a library's preset (the preset is shown read-only, derived from this choice). report_only sets
         the report_only preset (the library fixes nothing) and withdraws the purge consent; keep_both
-        sets the side_by_side preset and withdraws the purge consent; replace sets the recommended replace preset,
+        sets the side_by_side preset and withdraws the purge consent; replace sets the preset of
+        replace_when (absent: the way the library replaces by now, else per_film),
         retention_days = keep_original_days (absent: the library's days stay) and gives the consent
         (auto_purge on, auto_purge_since now when it was off). Shared path, floor, label and
         hold-while-linked stay as saved. Owner only: an agent never gives the consent to delete.
-        Films still seeding keep the original until seeding ends (decision 2026-11-22).
+        With per_film a film still seeding keeps its original in place until seeding ends; with
+        at_once its original goes on seeding under a hidden name (decision 2026-12-22).
       parameters:
         - {name: root, in: path, required: true, schema: {type: string}, description: "the library's id from GET /settings/originals"}
       requestBody:
@@ -3036,17 +3136,40 @@ paths:
               required: [choice]
               properties:
                 choice: {type: string, enum: [report_only, keep_both, replace]}
+                replace_when: {type: string, enum: [per_film, at_once], description: "for replace: per_film (recommended) = a film that is not seeding is replaced at once, one still seeding gets a copy beside it and is replaced when seeding ends; at_once = every film is replaced at once and seeding continues from the hidden original"}
                 keep_original_days: {type: integer, minimum: 0, maximum: 36500, description: "for replace: days the original is held for undo; 0 = deleted at the first idle moment after the copy is verified and published"}
+                shared_path: {type: boolean, description: "whether a torrent client seeds straight from this library's files; replace is refused (invalid_settings on shared_path) until it is answered false. Absent = as saved"}
+                member_disk_replace: {type: boolean, description: "the opt-in to replace through a mergerfs pool's disk, as on /settings/placement; absent = as saved"}
       responses:
         "200":
           description: the library's choice as now in force
           content:
             application/json:
               schema: {$ref: "#/components/schemas/OriginalsLibrary"}
-        "400": {description: "error bad_request (not JSON, or an unknown field), or invalid_settings with fields: choice, keep_original_days, or shared_path (replace needs the seeding question answered no)"}
+        "400": {description: "error bad_request (not JSON, or an unknown field), or invalid_settings with fields: choice, replace_when, keep_original_days, or shared_path (replace needs the seeding question answered no)"}
         "404": {description: "error unknown_library: no configured library root has this id"}
-        "409": {description: "error replace_gate_closed: replacing originals is not offered in this version (message says so in plain words); preset_not_allowed with fields [preset]: keep_both where the filesystem probe refused side by side, or replace where the stored probe does not allow it or has not run yet (the message gives the reason; nothing is saved)"}
+        "409": {description: "error replace_gate_closed: this build does not offer replacing originals (message says so in plain words); preset_not_allowed with fields [preset]: keep_both where the filesystem probe refused side by side, or replace where the stored probe does not allow it or has not run yet (the message gives the reason; nothing is saved)"}
         "403": {description: "error person_only with fields: a change of retention_days or auto_purge (the consent to delete) asked through the MCP bridge (X-DPD-Client: mcp); only the owner in person makes it"}
+  /settings/originals/{root}/seeding:
+    get:
+      x-dpd-role: read
+      summary: How many of the library's films that wait for a fix are still seeding, read now.
+      description: >
+        The films are those of the latest report that a fix may help and the queued fixes, without
+        films that have their copy already and without subtitle files (they replace nothing). Each is
+        read by the rule its fix would follow at its turn: qBittorrent through the import record, then
+        a same-named file in a torrent, then the file's link count. It reads for at most 20 seconds;
+        films not reached are counted as not_known. It changes nothing.
+      parameters:
+        - {name: root, in: path, required: true, schema: {type: string}, description: "the library's id from GET /settings/originals"}
+      responses:
+        "200":
+          description: the counts
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/OriginalsSeeding"}
+        "404": {description: "error unknown_library: no configured library root has this id"}
+        "500": {description: "error store_error: the fixes or the report could not be read"}
   /notifications/test:
     post:
       x-dpd-role: owner
@@ -3286,7 +3409,7 @@ paths:
     post:
       x-dpd-role: agent
       operationId: undo_fix
-      summary: Undo one fix — its copy leaves the library's view, the original is untouched
+      summary: Undo one fix — its copy leaves the library's view; an original it had replaced gets its name back
       description: >
         For a subtitle file written beside its film (remedy srt_sidecar) the undo removes the subtitle file
         from the library's view instead; there is no copy and no original, and the film is untouched. Only while the owner's agent_may_undo is on (agent_switch_off otherwise), and at most one fix per
@@ -3691,8 +3814,8 @@ components:
             holds the file, for a pool that cannot swap two files itself. Default false: in a library set to
             replace, the copy then goes side by side and the fix says why (placement_note). It turns on only
             where the stored probe qualifies the pool (409 member_disk_not_possible) and can always be turned
-            off; Library member_disk carries what to know first. It acts only with the preset
-            replace_keep_seeding and once replacing is offered at all (replace_enabled). Owner in person only
+            off; Library member_disk carries what to know first. It acts only with a replace preset
+            (replace_keep_seeding or wait_for_one_link). Owner in person only
             (403 person_only through the MCP bridge); recorded in the audit journal (fields lists
             member_disk_replace whenever it turns on or off).
         member_disk_replace_since:
@@ -3700,6 +3823,17 @@ components:
           format: date-time
           readOnly: true
           description: when the opt-in was given; set by the server when member_disk_replace turns on, null while off. A value sent is ignored.
+        replace_since:
+          type: [string, "null"]
+          format: date-time
+          readOnly: true
+          description: when a replace preset was chosen; set by the server, null under any other preset. A value sent is ignored.
+        replace_unconfirmed:
+          type: boolean
+          readOnly: true
+          description: >-
+            present and true when a replace preset was stored by a version that could not replace yet. It does not act:
+            the library is report only until the owner chooses again (placement_note and replace_note say so).
     Originals:
       type: object
       description: what happens to the original of a fixed file in one library — a view over its placement settings
@@ -3709,12 +3843,103 @@ components:
           enum: [keep_both, replace, report_only]
           description: >
             keep_both = preset side_by_side (twice the space, nothing deleted); replace = the replace
-            preset the seeding decision recommends (wait_for_one_link until a live cleanup-tool
-            measurement passed) with the purge consent on; report_only = the library fixes nothing
+            preset of replace_when with the purge consent on; report_only = the library fixes nothing
             (set on /settings/placement).
+        replace_when: {type: string, enum: [per_film, at_once], description: "present for replace: per_film = preset wait_for_one_link, at_once = preset replace_keep_seeding"}
         keep_original_days: {type: integer, minimum: 0, maximum: 36500, description: "the library's retention_days: how long a replaced original is held for undo; 0 = deleted at the first idle moment after the copy is verified and published"}
         auto_purge: {type: boolean, description: "the consent to purge by itself (on for replace, off for keep_both)"}
         auto_purge_since: {type: [string, "null"], format: date-time, description: when the consent was given}
+    OriginalsSeeding:
+      type: object
+      required: [known, films, not_seeding, seeding, not_known]
+      properties:
+        known: {type: boolean, description: "false when there is no report and no queued fix to count from; reason says so and the numbers are 0"}
+        reason: {type: string}
+        films: {type: integer, description: "films that wait for a fix; not_seeding, seeding and not_known add up to it"}
+        not_seeding: {type: integer, description: "with per_film these are replaced at once; the original is still held for keep_original_days"}
+        seeding: {type: integer, description: "a torrent seeds it, or the file has another link: twice the space until that ends"}
+        not_known: {type: integer, description: "could not be told, or not reached in time; treated as still seeding"}
+        report_at: {type: string, format: date-time, description: "when the report was made; absent when only queued fixes were counted"}
+    FirstFixFilm:
+      type: object
+      required: [item_id, title, size_bytes, need_bytes, fits]
+      properties:
+        item_id: {type: string, description: "the file's id to send back in films (source_id elsewhere in this API)"}
+        title: {type: string}
+        root: {type: string, description: the library root that holds it}
+        size_bytes: {type: integer, format: int64}
+        need_bytes: {type: integer, format: int64, description: "the most space its fix uses on the library's filesystem while it runs, working space included when that is on the same filesystem"}
+        fits: {type: boolean, description: "the batch fits with this film in place of its kind's listed one"}
+    FirstFix:
+      type: object
+      required: [allowed, accepted, can_allow, why_not, report_id, films, need_bytes, space, starts_at, starts_why, originals, waiting_films, needs_approval_films, waves]
+      properties:
+        allowed: {type: boolean, description: "the card is accepted, or the lossless consent dates from before the card and no library waits for it (originals.delete_waits)"}
+        accepted: {type: string, enum: ["", card, before_card], description: "how: card = this card; before_card = the lossless consent was given before version 1.1; empty = not"}
+        can_allow: {type: boolean}
+        why_not:
+          type: array
+          description: every reason can_allow is false
+          items:
+            type: object
+            required: [code, message]
+            properties:
+              code: {type: string, enum: [no_test_films, no_space, space_unknown, originals_unanswered, fixes_off, server_version_untested]}
+              message: {type: string}
+        report_id: {type: string}
+        device_id: {type: string}
+        films:
+          type: array
+          description: one per kind of fix
+          items:
+            type: object
+            required: [kind, kind_label, item_id, title, root, size_bytes, need_bytes, fits, loss, needs_approval, alternatives]
+            properties:
+              kind: {type: string, description: "the recipe, as in GET /devices/{id}/fix-kinds"}
+              kind_label: {type: string}
+              item_id: {type: string}
+              title: {type: string}
+              root: {type: string}
+              size_bytes: {type: integer, format: int64}
+              need_bytes: {type: integer, format: int64}
+              fits: {type: boolean}
+              loss: {type: string, description: "what the fix gives up; empty = nothing"}
+              needs_approval: {type: boolean, description: "true: every film of this kind loses something, so the card does not allow it; it is shown, not part of the batch, and POST refuses it"}
+              alternatives: {type: array, items: {$ref: "#/components/schemas/FirstFixFilm"}, description: "other films that may test the kind instead, smallest first, at most 50"}
+        need_bytes: {type: integer, format: int64, description: "what the batch needs, all filesystems together"}
+        space:
+          type: array
+          description: one entry per filesystem the batch writes to
+          items:
+            type: object
+            required: [root, roots, scratch, free_bytes, floor_bytes, need_bytes, short_bytes]
+            properties:
+              root: {type: string, description: "the first library root on it; the scratch folder when no library is on it"}
+              roots: {type: array, items: {type: string}, description: every library root on it}
+              scratch: {type: boolean, description: the working space is on it}
+              free_bytes: {type: integer, format: int64}
+              floor_bytes: {type: integer, format: int64, description: what stays free after the fixes}
+              need_bytes: {type: integer, format: int64}
+              short_bytes: {type: integer, format: int64, description: "how much is missing, 0 = it fits"}
+        starts_at: {type: [string, "null"], format: date-time, description: "the earliest start; null = not known"}
+        starts_why: {type: string}
+        originals:
+          type: array
+          description: every library that holds a film of this report the card is about, and every library whose deletion waits for it (delete_waits). A film in a library with answered false is not offered
+          items:
+            type: object
+            required: [root, choice, answered, keep_original_days, replace_when, auto_purge, delete_waits]
+            properties:
+              root: {type: string}
+              choice: {type: string, enum: [report_only, keep_both, replace]}
+              answered: {type: boolean, description: "false: nobody chose yet, or the choice dates from a version that could not replace"}
+              keep_original_days: {type: integer}
+              replace_when: {type: string, description: "per_film or at_once for replace, else empty"}
+              auto_purge: {type: boolean, description: "the person agreed that this library deletes by itself; false = accepting the card does not change that, and a replaced original stays until a person deletes it"}
+              delete_waits: {type: boolean, description: "that consent is given, but something it covers waits until this card is accepted"}
+        waiting_films: {type: integer, description: films that wait for the test of their kind}
+        needs_approval_films: {type: integer, description: "films whose fix loses something: each needs its own approval, the card allows none"}
+        waves: {type: boolean, description: "the waiting films do not all fit at once: they run while there is room above the floor, and the rest waits until there is"}
     OriginalsLibrary:
       type: object
       properties:
@@ -3723,7 +3948,12 @@ components:
         saved: {type: boolean, description: "false = never saved: the defaults are in force"}
         originals: {$ref: "#/components/schemas/Originals"}
         preset: {type: string, description: the placement preset in force}
-        replace_enabled: {type: boolean, description: "false in every release so far: replace cannot be chosen"}
+        replace_enabled: {type: boolean, description: "false while the replace gate is shut: replace cannot be chosen"}
+        undone_copies_purge: {type: boolean, description: "the automatic purge deletes this library's undone copies now; it can while delete_waits is true, when only replaced originals wait"}
+        delete_waits: {type: boolean, description: "the consent to delete by itself is given here, but something it covers waits until the consent card is accepted (POST /first-fix)"}
+        shared_path: {type: [boolean, "null"], description: "whether a torrent client seeds straight from these files; null = not answered"}
+        member_disk_replace: {type: boolean, description: the opt-in to replace through the pool's disk}
+        member_disk: {type: object, description: "present where the check found a mergerfs pool: available, reason and caveats, as on /settings/placement"}
         replace_note: {type: string, description: "present while replace is not offered (the plain reason to show), or, once it is, when this library would get side-by-side copies instead (Library placement_note)"}
     Library:
       type: object
@@ -3731,6 +3961,8 @@ components:
         id: {type: string, description: first 12 hex digits of the SHA-256 of the cleaned root}
         root: {type: string}
         saved: {type: boolean}
+        undone_copies_purge: {type: boolean, description: "the automatic purge deletes this library's undone copies now; it can while delete_waits is true, when only replaced originals wait"}
+        delete_waits: {type: boolean, description: "settings.auto_purge is on, but something it covers waits until the consent card is accepted (POST /first-fix)"}
         settings: {$ref: "#/components/schemas/PlacementSettings"}
         recommended: {type: string, description: "the preset carrying the recommended mark (with the replace gate closed: side_by_side)"}
         probe:
@@ -4083,10 +4315,11 @@ components:
             undone_copy: an undone copy's hidden name (rename route). undone_copy_link_only: the same on a
             root without a no-replace rename, where the hidden name is the publish's second link.
             second_name: a second hidden name of an undone copy, removed before the name that stays.
-            undone_replace: list-only in this release (replace is disabled). held_original: an original a
+            undone_replace: the converted file of an undone replace; it goes after the library's retention
+            period, only while the film's name holds the original or a later replace's copy. held_original: an original a
             replace parked under its hidden name; judged on the held-original rules (time from the exchange,
-            kinds confirmed, a direct play of this very copy on record, no open conflict, no other link) and kept while their automatic purge is switched
-            off, or needs_person on a conflict.
+            kinds confirmed, a direct play of this very copy on record, no open conflict, no other link): eligible
+            once all of them pass, needs_person on a conflict.
             released_original: an original a person asked to delete ("Delete original", POST
             /fixes/{id}/delete-original) — held after the copy took its name, due at once.
             live_second_name: the hidden second name of a copy still published — never removed.
@@ -4128,9 +4361,10 @@ components:
                   reboot renumbered it or the held original. complaint: no "something was wrong" about the copy
                   is open, nor an unanswered question about its kind on its device. conflict: no later job on the
                   film failed, ended in conflict or is unfinished. time: the library's retention days passed
-                  since the exchange. kinds: every kind the fix applied is confirmed on its device. links: the
+                  since the exchange. kinds: every kind the fix applied is confirmed on its device, and
+                  the film is not itself a test still waiting for its answer. links: the
                   held original has no other link. own_sighting: this very copy was seen playing directly.
-                  switch: the automatic purge of held originals is on (off in this release).
+                  switch: this version deletes held originals (on since 1.1).
               ok: {type: boolean, description: "false also when it could not be told"}
               why: {type: string, description: "why not; absent when ok"}
         complaints:
@@ -4359,7 +4593,7 @@ components:
       properties:
         preset: {type: string}
         allowed: {type: boolean}
-        reason: {type: string, description: "why not allowed: probe has not run yet, the filesystem refused both ways to publish without overwriting, the pool can replace only through its disks and member_disk_replace is off, or replace gate not passed"}
+        reason: {type: string, description: "why not allowed: probe has not run yet, the filesystem refused both ways to publish without overwriting, the pool can replace only through its disks and member_disk_replace is off, or, in a build whose replace gate is shut, replace gate not passed"}
         filesystem_supports:
           type: boolean
           nullable: true
@@ -4764,7 +4998,7 @@ components:
         test_title: {type: string, description: the film that tested the kind}
         note: {type: string}
         updated_at: {type: string, format: date-time}
-        name: {type: string, description: the kind in plain words (in GET /devices/{id}/fix-kinds records)}
+        name: {type: string, description: "the kind in plain words (in GET /devices/{id}/fix-kinds records)"}
         bound: {type: boolean, description: the app is bound to the device now (in records)}
         current: {type: boolean, description: the revision is the recipe's current one (in records)}
     DeviceKinds:

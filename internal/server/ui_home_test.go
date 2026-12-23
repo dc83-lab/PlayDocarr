@@ -61,17 +61,17 @@ func TestUIJournalPromisesNothingOfAConflict(t *testing.T) {
 	}
 }
 
-// Home: the verdict, the inbox and what was found in the main column; "Check my
-// library", tonight's capacity, the set-up checklist until it is done and the
-// "Agent-ready" line beside it.
+// Home: one main card and the verdict in the main column; the check, the fix
+// hours and small notes beside it. There is no checklist and no "all set".
 func TestUIHomeColumns(t *testing.T) {
 	s := srv("")
 	defer s.Close()
 	js := get(t, s.URL, "/app.js")
 	home := slice(t, js, "screens.home = async v => {", "\n};\n")
 	for _, want := range []string{
-		"const c = await homeContext();", "h += verdictBlock(rep, fixed);", "if (rep) h += foundCard(rep, c);",
-		"<aside aria-label=\"Tonight and set-up\">${checkCard(ms, rep)}${tonightHTML(c)}${setup}${agentHTML(c)}<div id=\"sharerem\"></div></aside>",
+		"const [c, ff] = await Promise.all([homeContext(), rep ? loadFirstFix() : null]);", "if (rep) h += verdictBlock(rep, S.fixes ? confirmedCopies() : [])",
+		"${mainCard(state, f, {rep, c, ff})}",
+		"<aside aria-label=\"Check, fix hours and notes\">${rep && S.me.role !== 'read' ? checkCard(ms, rep) : ''}${c.fxOn ? tonightHTML(c) : ''}${arrPromptHTML(c)}${shareAskHTML()}${agentToken(c) ? agentHTML(c) : ''}<div id=\"sharerem\"></div></aside>",
 		"wireCheck();",
 	} {
 		if !strings.Contains(home, want) {
@@ -90,11 +90,8 @@ func TestUIHomeColumns(t *testing.T) {
 	}
 	for _, want := range []string{
 		// Tonight: fix hours, written tonight against the nightly limit, queued, open now or when it opens.
-		"sideRow('Fix hours'", "sideRow('Written tonight', `${gb(used)} / ${gb(limit)}`)", "wk.tonight_bytes", "'opens ' + esc(when(st.next_open))",
+		"sideRow('Every night'", "sideRow('Written tonight', `${gb(used)} / ${gb(limit)}`)", "wk.tonight_bytes", "'opens ' + esc(when(st.next_open))",
 		"Until then this server reports only; nothing is converted.",
-		// The checklist leaves once every row is done, or the owner hides the optional rest after the wizard.
-		"if (steps.every(s => s[0])) return '';", "Hide this list", "<h3>Set-up · ${steps.filter(s => s[0]).length} of ${steps.length}</h3>",
-		"'Media server connected'", "'Device named'", "'Library checked'", "'Library folders reachable'", "'Copies allowed'", "'Notifications'", "'Agent token'",
 		// Agent-ready: device named, consent given, a library allows copies, an agent token.
 		"[!!d, 'name a device'], [c.fxOn, 'turn fixes on'], [!c.fxOn || consentGiven(c), 'give the lossless consent'], [copiesAllowed(c), 'let a library keep copies'], [tok !== false, 'create an agent token']",
 		"✓ Agent-ready: an assistant can propose plans for ${esc(d.name)}.",
@@ -104,6 +101,18 @@ func TestUIHomeColumns(t *testing.T) {
 	} {
 		if !strings.Contains(js, want) {
 			t.Errorf("app.js does not contain %q", want)
+		}
+	}
+	for _, gone := range []string{"Hide this list", "You're all set", "<h3>Set-up ·", "Open the dashboard"} {
+		if strings.Contains(js, gone) {
+			t.Errorf("app.js still has %q", gone)
+		}
+	}
+	// Every setting the checklist led to is still on a screen of its own.
+	settings := settingsBlock(t, js)
+	for _, id := range []string{"s-server", "s-arr", "s-libraries", "s-fixing", "s-notify", "s-access", "s-sharing"} {
+		if !strings.Contains(settings, `id="`+id+`"`) {
+			t.Errorf("Settings has no %s", id)
 		}
 	}
 	css := get(t, s.URL, "/app.css")
@@ -172,9 +181,9 @@ func TestUIReportChoice(t *testing.T) {
 		"S.report = await api('/reports/' + encodeURIComponent(id));",
 		"waits for you under Needs you on Home.",
 		"<b>Not enough space: ${these} need about ${gb(sp.need)}, ${gb(sp.free)} is free</b>",
-		"each film that does not fit stops with \"not enough free space\" before anything is written",
+		"a film that does not fit waits in the queue until there is room",
 		"${g.sec === 'copy' ? shortHTML(spaceFor(filmSpots([g]), c)) : ''}<div class=\"small\">${nums}</div>", "spaceFor(itemSpots(all), c)",
-		"Fix everything without a test${fits}", "<h2>What we found</h2>${short}",
+		"Fix everything without a test${fits}", "<h2>Here is what we found</h2>",
 		// Then when.
 		"Start the test now", "Tonight instead", "Tonight, in your fix hours", "Now, when the server is idle",
 		// The proposal: the device, the report, the mode, when, and one key per choice.
@@ -379,7 +388,7 @@ func TestUIHomeSeedingCard(t *testing.T) {
 	defer s.Close()
 	js := get(t, s.URL, "/app.js")
 	home := slice(t, js, "screens.home = async v => {", "\n};\n")
-	mustContain(t, "Home", home, "h += `<div id=\"inbox\"></div>`;\n  h += seedingCard(c.seeding);")
+	mustContain(t, "Home", home, "h += seedingCard(c.seeding);")
 	ctx := slice(t, js, "async function homeContext() {", "\n}\n")
 	mustContain(t, "homeContext", ctx, "api('/seeding')]);", ", cn, sd] = await", "seeding: val(sd)};")
 	card := slice(t, js, "function seedingCard(sd) {", "\n}\n")

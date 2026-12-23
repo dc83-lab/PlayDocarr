@@ -24,8 +24,8 @@ const originalsUsage = `usage:
                                      delete the originals of every eligible film of the list playdocarr originals
                                      showed with that list token, and nothing else (at most 20 a request)
   A deleted original cannot be brought back. It waits while something plays and is refused while the
-  original is still seeding. Not offered in this version: until the replace acceptance test passes the
-  server answers that it is not offered. An agent cannot delete an original.`
+  original is still seeding or when the library's filesystem cannot swap two files itself (a mergerfs
+  pool). An agent cannot delete an original.`
 
 // originalsCmd is `playdocarr originals …`, a client of a running server.
 func originalsCmd(args []string, w io.Writer) error {

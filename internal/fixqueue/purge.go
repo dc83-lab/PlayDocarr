@@ -167,7 +167,7 @@ type purgeSetup struct {
 	// consent is when each configured root's purge consent was given
 	// (placement AutoPurge), by the root as configured; a root without it
 	// is absent.
-	consent map[string]time.Time
+	consent map[string]PurgeConsent
 	// problem is the fixes with an unanswered "something was wrong"
 	// (Config.ProblemOpen): their originals are held. problemErr is why that
 	// could not be read; every original is held then. purgeNames reads both
@@ -573,7 +573,7 @@ func (w *Worker) recheckAfterRead(s purgeSetup, run *PurgeRun, c purge.Candidate
 // (nil without it), or why they could not be read.
 type rootSettings struct {
 	days    int
-	consent *time.Time
+	consent *PurgeConsent
 	err     error
 }
 
@@ -593,9 +593,8 @@ func (w *Worker) settingsNow() map[string]rootSettings {
 			continue
 		}
 		rs := rootSettings{days: ps.RetentionDays}
-		if ps.AutoPurge && ps.AutoPurgeSince != nil && !ps.AutoPurgeSince.IsZero() {
-			t := *ps.AutoPurgeSince
-			rs.consent = &t
+		if c, ok := w.purgeConsentOf(ps); ok {
+			rs.consent = &c
 		}
 		out[r] = rs
 	}
@@ -630,7 +629,7 @@ func (w *Worker) settingsChanged(s purgeSetup, now map[string]rootSettings, run 
 		}
 		return "the settings of the library " + root + " could not be read again before the next name (" + why +
 			"); nothing more was removed", PurgeStopFailed
-	case needConsent && (cur.consent == nil || !cur.consent.Equal(*run.Consent)):
+	case needConsent && (cur.consent == nil || !cur.consent.Since.Equal(*run.Consent) || !cur.consent.covers(c.Kind)):
 		return "the automatic purge consent of the library " + root + " was withdrawn or given anew during the run; " +
 				"nothing more was removed there, the next run plans under the library's settings as they are now",
 			PurgeStopSettingsChanged
@@ -791,7 +790,7 @@ func nextEligible(items []purge.Candidate, tried, allowed map[string]bool) (purg
 // root's probe, outside the worker's lock (both may read the database or the
 // disk).
 func (w *Worker) purgeSetup(probe bool) purgeSetup {
-	s := purgeSetup{days: map[string]int{}, held: map[string]string{}, consent: map[string]time.Time{}}
+	s := purgeSetup{days: map[string]int{}, held: map[string]string{}, consent: map[string]PurgeConsent{}}
 	s.problem, s.problemErr = w.problemsNow()
 	s.kinds = w.kindsNow()
 	s.seen = w.seenNow()
@@ -810,8 +809,8 @@ func (w *Worker) purgeSetup(probe bool) purgeSetup {
 				for _, f := range forms {
 					s.days[f] = ps.RetentionDays
 				}
-				if ps.AutoPurge && ps.AutoPurgeSince != nil && !ps.AutoPurgeSince.IsZero() {
-					s.consent[r] = *ps.AutoPurgeSince
+				if c, ok := w.purgeConsentOf(ps); ok {
+					s.consent[r] = c
 				}
 			}
 		}
@@ -935,6 +934,7 @@ func purgeFixes(recs []Record, s purgeSetup) []purge.Fix {
 			Complaints:         purgeComplaints(r, s),
 			SeenDirectPlay:     copySeen(s.seen, r),
 			SupersededUnseenAt: r.SupersededUnseenAt}
+		f.TestOpen = r.CanaryStatus() == CanaryWaiting
 		if k, ok := s.kinds[r.ID]; ok {
 			f.KindsConfirmed, f.KindsWhy = k.ok, k.why
 		}

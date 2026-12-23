@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -41,6 +42,10 @@ func TestOriginalsFlags(t *testing.T) {
 	if err != nil || root != "/library/films" || string(j) != `{"choice":"replace","keep_original_days":0}` {
 		t.Fatalf("%q %s %v", root, j, err)
 	}
+	_, body, _ = originalsBody([]string{"--root", "x", "--choice", "replace", "--when", "at_once"})
+	if j, _ := json.Marshal(body); string(j) != `{"choice":"replace","replace_when":"at_once"}` {
+		t.Fatalf("at once: %s", j)
+	}
 	_, body, _ = originalsBody([]string{"--root", "x", "--choice", "keep_both"})
 	if j, _ := json.Marshal(body); string(j) != `{"choice":"keep_both"}` {
 		t.Fatalf("keep both: %s", j)
@@ -50,6 +55,7 @@ func TestOriginalsFlags(t *testing.T) {
 		t.Fatalf("report only: %s", j)
 	}
 	for _, args := range [][]string{{"--choice", "keep_both"}, {"--root", "x"}, {"--root", "x", "--choice", "delete"},
+		{"--root", "x", "--choice", "keep_both", "--when", "per_film"}, {"--root", "x", "--choice", "replace", "--when", "later"},
 		{"--root", "x", "--choice", "report_only", "--keep-original-days", "3"},
 		{"--root", "x", "--choice", "keep_both", "--keep-original-days", "3"}} {
 		if _, _, err := originalsBody(args); err == nil {
@@ -67,10 +73,10 @@ func TestOriginalsCommandsRoundTrip(t *testing.T) {
 	if s := out.String(); !strings.Contains(s, "Saved.") || !strings.Contains(s, "keep both") || !strings.Contains(s, "automatic purge: off") {
 		t.Fatalf("keep both:\n%s", s)
 	}
-	// While replacing is not offered the server refuses it in plain words.
+	// Replacing needs the torrent question answered first; the server says so.
 	err := setOriginals([]string{"--root", "/library/films", "--choice", "replace", "--keep-original-days", "3"}, &out)
-	if err == nil || !strings.Contains(err.Error(), "409") || !strings.Contains(err.Error(), "not offered in this version") {
-		t.Fatalf("replace while shut: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "400") || !strings.Contains(err.Error(), "shared_path must be answered") {
+		t.Fatalf("replace before the torrent question: %v", err)
 	}
 	if err := setOriginals([]string{"--root", "/elsewhere", "--choice", "keep_both"}, &out); err == nil || !strings.Contains(err.Error(), "playdocarr settings originals lists them") {
 		t.Fatalf("unknown root: %v", err)
@@ -79,8 +85,36 @@ func TestOriginalsCommandsRoundTrip(t *testing.T) {
 	out.Reset()
 	printOriginals(&out, b)
 	if s := out.String(); !strings.Contains(s, "/library/series (defaults, not saved yet)") || !strings.Contains(s, "report only") ||
-		!strings.Contains(s, "keep both is the only choice") {
+		strings.Contains(s, "keep both is the only choice") {
 		t.Fatalf("list:\n%s", s)
+	}
+}
+
+// The counts are told group by group; with nothing to count from no number is.
+func TestOriginalsSeedingCount(t *testing.T) {
+	answer := `{"known":true,"films":6,"not_seeding":3,"seeding":2,"not_known":1}`
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/settings/originals/abc/seeding" {
+			w.Write([]byte(answer))
+			return
+		}
+		w.Write([]byte(`{"libraries":[{"id":"abc","root":"/m"}]}`))
+	}))
+	defer api.Close()
+	t.Setenv("PLAYDOCARR_SERVER", api.URL)
+	var out bytes.Buffer
+	if err := originalsSeeding([]string{"--root", "/m"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"6 films may need a fix", "not seeding: 3", "linked from another folder: 2", "not known: 1"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in:\n%s", want, out.String())
+		}
+	}
+	out.Reset()
+	answer = `{"known":false,"reason":"there is no report yet","films":0,"not_seeding":0,"seeding":0,"not_known":0}`
+	if err := originalsSeeding([]string{"--root", "/m"}, &out); err != nil || out.String() != "not known: there is no report yet\n" {
+		t.Fatalf("%v %q", err, out.String())
 	}
 }
 
@@ -90,7 +124,7 @@ func TestOriginalsPrintsReplaceAndConsent(t *testing.T) {
 		"originals":{"choice":"replace","keep_original_days":0,"auto_purge":true,"auto_purge_since":"2026-01-05T12:00:00Z"}}]}`))
 	s := out.String()
 	for _, want := range []string{"replace: the fixed copy takes the original's name", "no days (at the first idle moment",
-		"still seeding keep the original", "automatic purge: on (consent given 2026-01-05"} {
+		"a film still seeding gets a copy beside it and is replaced when seeding ends", "automatic purge: on (consent given 2026-01-05"} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("missing %q in:\n%s", want, s)
 		}
@@ -179,7 +213,7 @@ func TestSettingsCommandsRoundTrip(t *testing.T) {
 	if err := setPlacement([]string{"--root", "/library/series/", "--preset", "side_by_side", "--label", "tv"}, &out); err != nil {
 		t.Fatal(err)
 	}
-	if s := out.String(); !strings.Contains(s, "/library/series") || !strings.Contains(s, "preset: side_by_side (recommended)") || !strings.Contains(s, `label "tv"`) {
+	if s := out.String(); !strings.Contains(s, "/library/series") || !strings.Contains(s, "preset: side_by_side") || !strings.Contains(s, `label "tv"`) {
 		t.Fatalf("placement:\n%s", s)
 	}
 	if err := setPlacement([]string{"--root", "/elsewhere", "--preset", "side_by_side"}, &out); err == nil || !strings.Contains(err.Error(), "no configured library") {
@@ -188,7 +222,7 @@ func TestSettingsCommandsRoundTrip(t *testing.T) {
 	b, _ := call("GET", "/settings/placement", nil)
 	out.Reset()
 	printPlacement(&out, b)
-	if s := out.String(); !strings.Contains(s, "/library/films (defaults, not saved yet)") || !strings.Contains(s, "cannot act in this version") {
+	if s := out.String(); !strings.Contains(s, "/library/films (defaults, not saved yet)") || strings.Contains(s, "cannot act in this version") {
 		t.Fatalf("list:\n%s", s)
 	}
 }

@@ -17,14 +17,13 @@ func purgeOn(t *testing.T) {
 	t.Cleanup(func() { heldOriginalPurgeOn = was })
 }
 
-// The automatic purge of held originals is off in this build. Turning it on is
-// a decision of its own, together with the unlink's switch in internal/swap
-// (docs/decisions/2026-12-18-held-original-purge-evidence.md, item 6): this
-// test changes only with it.
-func TestTheHeldOriginalPurgeSwitchIsOff(t *testing.T) {
-	if heldOriginalPurgeOn {
-		t.Fatal("heldOriginalPurgeOn is on")
-	}
+// purgeOff judges held originals with the automatic purge switched off, the
+// way back a release has.
+func purgeOff(t *testing.T) {
+	t.Helper()
+	was := heldOriginalPurgeOn
+	heldOriginalPurgeOn = false
+	t.Cleanup(func() { heldOriginalPurgeOn = was })
 }
 
 // passingScene is a finished replace 400 days after its exchange on a
@@ -94,6 +93,7 @@ func TestHeldOriginalWithALongNameMatchesTheJournal(t *testing.T) {
 // The switch keeps every held original kept, whatever the rules say, with
 // the reason the rules give; a conflict still needs a person.
 func TestHeldOriginalSwitchOffKeepsEveryOne(t *testing.T) {
+	purgeOff(t)
 	s, _ := passingScene(t)
 	if c := one(t, plan(t, s.in)); c.State != Kept || c.Reason != HeldPurgeOff || !c.EligibleAt.IsZero() {
 		t.Errorf("every rule passes: %+v", c)
@@ -166,6 +166,7 @@ func TestHeldOriginalWithAnOpenComplaint(t *testing.T) {
 // Every other rule passes, but this very copy was never seen playing
 // directly: the original waits, whatever its kind's state.
 func TestHeldOriginalWaitsForItsCopysOwnSighting(t *testing.T) {
+	purgeOff(t)
 	s, _ := passingScene(t)
 	s.in.Fixes[0].SeenDirectPlay = false
 	if c := one(t, plan(t, s.in)); c.State != Kept || !strings.HasPrefix(c.Reason, NotSeenSinceReplace) {

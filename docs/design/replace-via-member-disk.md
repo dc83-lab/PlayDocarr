@@ -1,7 +1,7 @@
 # Replace on a mergerfs pool, through the member disk — design note
 
 Status: decided 2026-12-18 (expert council, unanimous): option B, per-library opt-in, with conditions that
-supersede this note where they differ — `docs/decisions/2026-12-18-replace-via-member-disk.md`. Built, gate shut (replace is off in every release); the acceptance leg on a real pool (`mergerfs-member`) is green locally 2026-12-18 on mergerfs 2.33.5, 2.40.2 and 2.42.0 (`scripts/acceptance-local.sh`), 2.41.1 not run; the pinned versions are still off in CI.
+supersede this note where they differ — `docs/decisions/2026-12-18-replace-via-member-disk.md`. Built, on since 1.1; the acceptance leg on a real pool (`mergerfs-member`) is green locally 2026-12-18 on mergerfs 2.33.5, 2.40.2 and 2.42.0 (`scripts/acceptance-local.sh`), 2.41.1 not run; the pinned versions are still off in CI.
 Background: `docs/measurements/2026-11-20-rename-probe-on-a-union-filesystem.md`.
 
 ## Why

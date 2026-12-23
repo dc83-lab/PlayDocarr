@@ -59,7 +59,8 @@ const (
 	// NeedsPerson: the purge never removes the name on its own; a person
 	// looks at it (a conflict, a kept copy, a name the journal disagrees on).
 	NeedsPerson State = "needs_person"
-	// Kept: the name is never removed in this release.
+	// Kept: the purge does not remove the name as things stand; the reason
+	// says why.
 	Kept State = "kept"
 	// Gone: the name is no longer there.
 	Gone State = "gone"
@@ -103,6 +104,10 @@ type Fix struct {
 	// it could not be told). Only a replaced fix's is read.
 	KindsConfirmed bool
 	KindsWhy       string
+	// TestOpen: this film tests its kind and nobody answered yet, neither
+	// "played right" nor by letting the waiting films go without the test. It
+	// holds the original even where another film confirmed the kind before.
+	TestOpen bool
 	// Complaints are the open "something was wrong" complaints about this
 	// very copy (its test answered so, or the copy reported later): each is
 	// closed only by a person dismissing it, and any one holds the original.
@@ -558,7 +563,7 @@ func (p *planner) keptCopy(f Fix) []Candidate {
 // retention names, and the converted files of undone replaces. A held
 // original is judged on the rules of held.go and stays kept while the
 // automatic purge of held originals is off; the converted file of an undone
-// replace is listed only. A replace that followed a side-by-side publish
+// replace is judged by undonereplace.go. A replace that followed a side-by-side publish
 // (swap.LaterReplaceJob) belongs to the fix of that publish.
 //
 // A held original's retention clock starts at the exchange the journal
@@ -606,7 +611,7 @@ func (p *planner) heldOriginals() []Candidate {
 			}
 			c := Candidate{Kind: swap.PurgeUndoneReplace, FixID: fixID, Job: u.JobID, Name: u.Quarantine, Root: root,
 				Size: u.NewFile.Size, Identity: u.NewFile, Since: u.UpdatedAt, Member: u.Member}
-			out = append(out, p.present(c, Kept, "the converted file of an undone replace is listed only; decided with the replace gate"))
+			out = append(out, p.judgeUndoneReplace(c, pub, u))
 		}
 	}
 	return out

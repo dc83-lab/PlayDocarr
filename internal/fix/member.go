@@ -10,9 +10,10 @@ import (
 	"github.com/dc83-lab/playdocarr/internal/fsops"
 )
 
-// MemberJob makes a Replace job run on the disk of a mergerfs pool that holds
+// MemberJob makes a job run on the disk of a mergerfs pool that holds
 // the file (docs/decisions/2026-12-18-replace-via-member-disk.md, conditions
-// 3-4). Job.Original is then the file's path on that disk: the original is
+// 3-4): a Replace job, or one whose side-by-side copy is to replace the original
+// later and must be on its disk for that. Job.Original is then the file's path on that disk: the original is
 // read there, the partial is built in that folder, and free space is asked of
 // that disk. The pool is only read, to see that it serves the partial from
 // that disk and no other.
@@ -44,12 +45,27 @@ func (m *MemberJob) Partial(path string) *MemberPartial {
 	return &MemberPartial{Path: path, Pool: filepath.Join(filepath.Dir(m.PoolOriginal), filepath.Base(path)), Dir: m.Pin.ID()}
 }
 
+// siblingPath is the side-by-side copy's name on the disk. It is derived from
+// the pool's path, whose folders are the ones the library names (a disk's top
+// folder is not), and it must be free in the whole pool: another disk may hold a
+// file of that name.
+func (m *MemberJob) siblingPath(j Job, ext string) (string, error) {
+	inPool, err := SiblingPath(m.PoolOriginal, j.Kind, j.Label, ext)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Lstat(inPool); err == nil {
+		return "", fmt.Errorf("%w: %s", ErrTaken, filepath.Base(inPool))
+	} else if !os.IsNotExist(err) {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(j.Original), filepath.Base(inPool)), nil
+}
+
 // check refuses a member job whose parts do not belong together, before
 // anything is read.
 func (m *MemberJob) check(j Job) error {
 	switch {
-	case !j.Replace:
-		return fmt.Errorf("%w: only a replace runs on the pool's disk", ErrUnsupported)
 	case m.Pin == nil:
 		return errors.New("fix: the folder on the pool's disk is not pinned")
 	case j.BeforeClaim == nil:

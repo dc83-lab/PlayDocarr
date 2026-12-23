@@ -1,7 +1,8 @@
 // Package server is the HTTP API. It is the single source of truth: the web
 // page, the CLI and the agent tools are clients of it and can do nothing it
-// does not offer. This version is report-only — no endpoint changes a media
-// file, and none will until the replace acceptance test gates it.
+// does not offer. No endpoint changes a media file's data: a fix writes a new
+// copy, which takes its original's name only in a library whose owner chose
+// replace.
 package server
 
 import (
@@ -21,6 +22,7 @@ import (
 
 	"github.com/dc83-lab/playdocarr/internal/arr"
 	"github.com/dc83-lab/playdocarr/internal/diagnose"
+	"github.com/dc83-lab/playdocarr/internal/fix"
 	"github.com/dc83-lab/playdocarr/internal/mediaserver"
 	"github.com/dc83-lab/playdocarr/internal/plans"
 	"github.com/dc83-lab/playdocarr/internal/players"
@@ -104,6 +106,9 @@ type Config struct {
 	Now                 func() time.Time  // nil = time.Now; tests set the clock of the work window
 	ProbeFS             ProbeFunc         // nil = fsops.Probe; tests pass a fake filesystem answer
 	SecretValues        []string          // the secret environment values: never served, only redacted from diagnostics text
+
+	// Disk reads the filesystem of a path, for the consent card; nil = fix.DiskOf.
+	Disk func(path string) (fix.Disk, error)
 }
 
 // Observed is the record of how files were actually delivered to devices.
@@ -369,7 +374,7 @@ type Server struct {
 	prefsMu sync.Mutex // one read-merge-write of the work or placement settings at a time
 
 	connChecks connChecks     // the last check of each Radarr, Sonarr and qBittorrent connection
-	arrIndex   arrIndexHolder // which library file each Radarr or Sonarr manages, from the latest library read
+	arrIndex   arrIndexHolder // which library file each Radarr or Sonarr manages (arrindex.go)
 	arrHTTP    *http.Client   // the client Radarr and Sonarr are read with; nil = one with arr.DefaultTimeout
 	seedState  seedingState   // the qBittorrent client and hint cache the seeding question uses
 	arrHints   arrHints       // the *arr "On Import" hints: the last per instance, the re-read they wait for
@@ -413,6 +418,7 @@ func New(cfg Config) *Server {
 	s := &Server{cfg: cfg, started: time.Now()}
 	s.forecast.wake = make(chan struct{}, 1)
 	s.loadForecastSetting()
+	s.startConsentCard()
 	// Every read of a stored report goes through the one remux gate.
 	s.cfg.Reports = offeredReports{ReportStore: cfg.Reports, s: s}
 	return s
@@ -488,6 +494,8 @@ func (s *Server) routes() (*http.ServeMux, []route) {
 	rt.handle("POST /api/v1/fixes/{id}/problem", roleOwner, s.reportProblem) // "something was wrong": a person's word
 	// A person closes one such complaint; agents get no tool for it.
 	rt.handle("POST /api/v1/fixes/{id}/complaints/{complaint}/dismiss", roleOwner, s.dismissComplaint)
+	rt.handle("GET /api/v1/first-fix", roleRead, s.getFirstFix)    // the consent card: the test films against the free space
+	rt.handle("POST /api/v1/first-fix", roleOwner, s.postFirstFix) // accept it: consent and exactly those films, a person's
 	rt.handle("POST /api/v1/plans", roleOwner, s.createPlan)
 	rt.handle("GET /api/v1/plans", roleRead, s.listPlans)
 	rt.handle("GET /api/v1/plans/{id}", roleRead, s.getPlan)
@@ -534,6 +542,7 @@ func (s *Server) routes() (*http.ServeMux, []route) {
 	rt.handle("PUT /api/v1/settings/placement/{root}", roleOwner, s.putPlacementSettings)
 	rt.handle("GET /api/v1/settings/originals", roleRead, s.getOriginalsSettings)
 	rt.handle("GET /api/v1/settings/originals/{root}", roleRead, s.getOriginalsSetting)
+	rt.handle("GET /api/v1/settings/originals/{root}/seeding", roleRead, s.getOriginalsSeeding)
 	rt.handle("PUT /api/v1/settings/originals/{root}", roleOwner, s.putOriginalsSetting) // the consent to delete is a person's
 	rt.handle("GET /api/v1/settings/agents", roleOwner, s.getAgentSettings)              // which browser Origins may call /mcp
 	rt.handle("PUT /api/v1/settings/agents", roleOwner, s.putAgentSettings)
@@ -637,7 +646,7 @@ func writeErr(w http.ResponseWriter, code int, kind, msg string) {
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	mode := "report-only"
 	if s.writesEnabled() {
-		mode = "keep-both" // replace is disabled in every release until its acceptance test passes
+		mode = "keep-both" // also where a library replaces originals; fixes.replace_enabled tells
 	}
 	writeJSON(w, 200, map[string]any{"status": "ok", "version": s.cfg.Version, "mode": mode,
 		"writes_enabled": s.writesEnabled(), "tools": s.healthTools(), "analysis": s.healthAnalysis(),

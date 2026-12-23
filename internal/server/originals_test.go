@@ -9,12 +9,17 @@ import (
 	"github.com/dc83-lab/playdocarr/internal/store"
 )
 
-// openGate opens the replace gate for one test through the package's test
-// hook, and shuts it again after.
-func openGate(t *testing.T) {
+// openGate has the replace gate open for one test, as a release has it.
+func openGate(t *testing.T) { gate(t, true) }
+
+// shutGate shuts it for one test through the package's test hook.
+func shutGate(t *testing.T) { gate(t, false) }
+
+func gate(t *testing.T, open bool) {
 	t.Helper()
-	gateOpenForTests = true
-	t.Cleanup(func() { gateOpenForTests = false })
+	was := gateShutForTests
+	gateShutForTests = !open
+	t.Cleanup(func() { gateShutForTests = was })
 }
 
 // Retention 0 is a valid choice: at the first idle moment after the copy is
@@ -58,6 +63,7 @@ func TestPlacementStampsThePurgeConsent(t *testing.T) {
 }
 
 func TestOriginalsChoiceWhileTheGateIsShut(t *testing.T) {
+	shutGate(t)
 	r := newPrefsRig(t, "/library/films", "/library/series")
 	code, m := r.call("GET", "/settings/originals", "")
 	libs, _ := m["libraries"].([]any)
@@ -165,6 +171,31 @@ func TestOriginalsChoiceReplaceWithTheGateOpen(t *testing.T) {
 	}
 	if code, m := r.call("PUT", "/settings/originals/"+id, `{"choice":"replace","keep_original_days":-1}`); code != 400 || fieldsOf(m)[0] != "keep_original_days" {
 		t.Fatalf("negative days: %d %v", code, m)
+	}
+	// The two ways to replace: named, kept by a save that names none, and only with replace.
+	if o := sub(m, "originals"); o["replace_when"] != "per_film" {
+		t.Fatalf("the default way: %v", o)
+	}
+	code, m = r.call("PUT", "/settings/originals/"+id, `{"choice":"replace","replace_when":"at_once"}`)
+	if o := sub(m, "originals"); code != 200 || o["replace_when"] != "at_once" || m["preset"] != "replace_keep_seeding" {
+		t.Fatalf("at once: %d %v", code, m)
+	}
+	if _, m := r.call("PUT", "/settings/originals/"+id, `{"choice":"replace","keep_original_days":3}`); m["preset"] != "replace_keep_seeding" {
+		t.Fatalf("a save of the days changed the way: %v", m)
+	}
+	for _, body := range []string{`{"choice":"replace","replace_when":"later"}`, `{"choice":"keep_both","replace_when":"per_film"}`} {
+		if code, m := r.call("PUT", "/settings/originals/"+id, body); code != 400 || fieldsOf(m)[0] != "replace_when" {
+			t.Errorf("%s: %d %v", body, code, m)
+		}
+	}
+	if _, m := r.call("PUT", "/settings/originals/"+id, `{"choice":"replace","replace_when":"per_film"}`); m["preset"] != "wait_for_one_link" {
+		t.Fatalf("back to per film: %v", m)
+	}
+	_, m = r.call("GET", "/settings/originals", "")
+	ways, _ := m["replace_ways"].([]any)
+	if len(ways) != 2 || ways[0].(map[string]any)["way"] != "per_film" || ways[0].(map[string]any)["recommended"] != true ||
+		ways[1].(map[string]any)["recommended"] != false {
+		t.Fatalf("ways: %v", ways)
 	}
 	// A library a torrent client seeds from directly cannot replace.
 	if code, _ := r.call("PUT", "/settings/originals/"+id, `{"choice":"keep_both"}`); code != 200 {
@@ -278,8 +309,8 @@ func TestUIRetentionZeroAndConsent(t *testing.T) {
 	mustContain(t, "app.js", js,
 		`type="number" min="0" max="36500" step="1" data-f="retention_days"`,
 		"0 = no wait: it may go at the first quiet moment after the copy is verified and published",
-		"Automatic purge: ${s.auto_purge ?", "only a purge you start deletes anything",
-		"days === 0 ? 'as soon as the undo is done", "{days: Number.isInteger(d) && d >= 0 ? d : -1, auto: st.auto_purge === true}",
+		"Automatic purge: ${s.auto_purge && l.delete_waits ? purgeWaits(l)", ": s.auto_purge ?", "only a purge you start deletes anything",
+		"days === 0 ? 'as soon as the undo is done", "{days: Number.isInteger(d) && d >= 0 ? d : -1, auto: !!lib && lib.undone_copies_purge === true}",
 		"esc(purgeWords(-1))", "await retentionDays(fx) : {days: -1}",
 		// With the library's purge consent the undo words say it goes by itself.
 		"this library deletes it by itself (the automatic purge you allowed in Settings)",

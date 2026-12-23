@@ -422,7 +422,6 @@ func TestMemberReplaceRefusesWhatItCannotFollow(t *testing.T) {
 	for name, change := range map[string]func(l *memberLib, job *string){
 		"no token":                func(l *memberLib, _ *string) { l.copyID.Token = "" },
 		"no full hash":            func(l *memberLib, _ *string) { l.copyID.FullHash = "" },
-		"after a side-by-side":    func(_ *memberLib, job *string) { *job = LaterReplaceJob("a1") },
 		"the pool as the disk":    func(l *memberLib, _ *string) { l.route.PoolDir = l.dir },
 		"another disk":            func(l *memberLib, _ *string) { l.route.Branch = "/disks/2" },
 		"another film's folder":   func(l *memberLib, _ *string) { l.route.Branch = filepath.Dir(l.dir) },

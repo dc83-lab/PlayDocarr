@@ -40,6 +40,7 @@ def main():
     if not chrome:
         sys.exit("shots: no Chrome found; set CHROME")
     dest.mkdir(parents=True, exist_ok=True)
+    taken = []
     with tempfile.TemporaryDirectory() as tmp:
         for name, page, width, height in SHOTS:
             if only and name not in only:
@@ -61,6 +62,10 @@ def main():
                     break
             else:
                 sys.exit(f"shots: {name} was not taken, or came out blank three times")
+            # A frame that did not scroll to its section repeats another picture.
+            if shot.read_bytes() in taken:
+                sys.exit(f"shots: {name} repeats an earlier picture; take it in a browser window at 2x")
+            taken.append(shot.read_bytes())
             shutil.copyfile(shot, out)
             print(f"shots: {out}")
 

@@ -251,7 +251,7 @@ func (w *Worker) keptOf(rec Record, probes map[string]probeResult, pre seeding.A
 	f.pub = pub
 	if later, ok, err := w.cfg.Journal.Job(swap.LaterReplaceJob(pub.JobID)); err != nil {
 		return no("the journal could not be read: " + err.Error())
-	} else if ok {
+	} else if ok && !swap.ProofPending(later) {
 		why := later.Note
 		if why == "" {
 			why = string(later.State)

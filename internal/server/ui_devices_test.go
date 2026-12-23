@@ -76,7 +76,6 @@ func TestUIDevicePickerUsesTheAPI(t *testing.T) {
 		"if (edit && DEVUI.edit === d.id)",
 		// Home and Library name the device, then its profile.
 		"For <a href=\"#/devices\">${deviceWords()}</a>.",
-		"[!!d, 'Device named', d ? deviceWords()",
 		"rep.device_name ? `For ${esc(rep.device_name)} (${esc(rep.profile.name)})`",
 	} {
 		if !strings.Contains(js, want) {
@@ -174,7 +173,10 @@ func TestUIKnownPlayersFromTheServer(t *testing.T) {
 		// A known player's profile select is not one of a seen player's saved-on-change questions.
 		"document.querySelectorAll('.player[data-id] select').forEach(sel => sel.onchange",
 		// The edit form offers them as players to bind.
-		"${fromServer.map(k => box(k.id, knownWords(k), false, null)).join('')}",
+		"${fromServer.recent.map(k => box(k.id, knownWords(k), false, null)).join('')}", "${fromServer.older.map(k => box(",
+		// Active in the last 30 days first; the older ones are behind a toggle, never dropped.
+		"const KNOWN_DAYS = 30;", "return recent.length ? {recent, older} : {recent: older, older: []};",
+		"group('Older devices', older, words)", "<summary>Show older devices (${older.length})</summary>",
 	)
 	known := slice(t, js, "function knownPlayersHTML(edit) {", "\n}\n")
 	mustContain(t, "knownPlayersHTML", known,
@@ -194,7 +196,7 @@ func TestUIKnownPlayersFromTheServer(t *testing.T) {
 		"No player seen yet — that is fine.") // a server with no device list and nothing seen
 	dev := slice(t, js, "function wireWizDevice() {", "\n}\n")
 	mustContain(t, "wireWizDevice", dev,
-		"group('Seen playing', seen,", "group(KNOWN_WORDS, known,",
+		"group('Seen playing', seen,", "group(KNOWN_WORDS, recent,",
 		"const g = document.createElement('optgroup'); g.label = label;",
 		"const p = seen.find(x => x.id === sel.value) || known.find(x => x.id === sel.value);",
 		"const pid = p.profile_id || p.suggested_profile;")

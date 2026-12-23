@@ -26,7 +26,9 @@ package swap
 //     (purge_drift.go, fsops.UnlinkOwnedRebound). Older records, and every
 //     other single-name unlink, keep the strict check.
 //
-// Replace never rebinds.
+// Replace never rebinds. The one replace that takes a renumbered file, after
+// seeding, does so on the whole content of both files (renumbered.go) and only
+// writes its audit notes here.
 //
 // The journaled identity of a record is never overwritten by a rebind. Every
 // rebind is audited twice, append-only, on the journal record of the step

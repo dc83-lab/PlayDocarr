@@ -49,7 +49,8 @@ const fixUsage = `usage:
   playdocarr fix --source ID[,ID…] [--json] queue named files of the latest report
   playdocarr fix --source ID --approve-lossy [--note TEXT]
                                      also approve the loss for named files whose fix is lossy
-                                     (the original stays as it is)
+                                     (in a library that replaces originals, the original may be
+                                     deleted later: playdocarr fix preview says when)
   playdocarr fix preview SOURCE_ID   before a fix: the copy's name, whether it shares the
                                      original's title and which version plays by default
   playdocarr fix confirm FIX_ID      a test copy played right. A test of a kind counts only when the
@@ -453,7 +454,7 @@ func purgeWords(days int, auto bool) string {
 		after = dayCount(days) + " after the undo at the earliest"
 	}
 	return "it stays on disk under a hidden name until a retention purge a person starts deletes it, " + after +
-		" (this library has no automatic purge, so nothing deletes it on its own; see playdocarr purge)"
+		" (the automatic purge does not act on this library now, so nothing deletes it on its own; see playdocarr purge)"
 }
 
 func dayCount(n int) string { return words.Count(n, "day", "") }
@@ -470,15 +471,15 @@ func retentionOf(localPath string) (days int, auto bool) {
 }
 
 // libraryRetention picks, from GET /settings/placement, the retention days
-// and the purge consent (auto_purge) of the deepest library root that holds
+// and whether undone copies are purged by themselves now, of the deepest library root that holds
 // path; days -1 when none does.
 func libraryRetention(b []byte, path string) (days int, auto bool) {
 	var p struct {
 		Libraries []struct {
-			Root     string `json:"root"`
-			Settings struct {
-				RetentionDays int  `json:"retention_days"`
-				AutoPurge     bool `json:"auto_purge"`
+			Root        string `json:"root"`
+			UndonePurge bool   `json:"undone_copies_purge"`
+			Settings    struct {
+				RetentionDays int `json:"retention_days"`
 			} `json:"settings"`
 		} `json:"libraries"`
 	}
@@ -491,7 +492,7 @@ func libraryRetention(b []byte, path string) (days int, auto bool) {
 		if l.Root == "" || (path != root && !strings.HasPrefix(path, root+"/")) || len(root) <= best {
 			continue
 		}
-		best, days, auto = len(root), l.Settings.RetentionDays, l.Settings.AutoPurge
+		best, days, auto = len(root), l.Settings.RetentionDays, l.UndonePurge
 	}
 	return days, auto
 }
@@ -640,6 +641,8 @@ func fixWaitingText(reason string) string {
 		return "the lossless consent is not given (playdocarr settings work)"
 	case fixqueue.WaitLimit:
 		return "tonight's rewrite limit is reached"
+	case fixqueue.WaitSpace:
+		return "no queued file fits above the free-space floor; free some space, or lower the floor (playdocarr settings work)"
 	case fixqueue.WaitCanary:
 		return "each batch waits until its first copy is confirmed"
 	case fixqueue.WaitOtherWork:
@@ -647,7 +650,7 @@ func fixWaitingText(reason string) string {
 	case fixqueue.WaitStartRecovery:
 		return "the queue could not be recovered at start (a database error); it is tried again and no fix starts until then"
 	case fixqueue.WaitPurgeReading:
-		return "the retention purge is reading an old copy on this library; the fix starts when it ends"
+		return "the service is reading a file whole on this library, before a purge or a replace; the fix starts when it ends"
 	case fixqueue.WaitSettings:
 		return "the work settings cannot be read"
 	case fixqueue.WaitReplay:

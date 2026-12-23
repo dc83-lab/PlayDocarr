@@ -91,6 +91,10 @@ func keptTotals(recs []Record, journal []swap.Record, items []purge.Candidate) K
 			}
 			hidden[key] = true
 			t.HiddenUndone.add(c.Size)
+		case swap.PurgeUndoneReplace:
+			if c.State != purge.Gone && c.Name != "" {
+				t.HiddenUndone.add(c.Size)
+			}
 		case swap.PurgeHeldOriginal, swap.PurgeReleasedOriginal:
 			if c.State != purge.Gone && c.Name != "" {
 				t.HeldOriginals.add(c.Size)

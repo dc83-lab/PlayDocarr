@@ -47,6 +47,10 @@ func (s renameSwapper) PublishSibling(jobID, converted, sibling, _ string) (swap
 	return r, s.save(r)
 }
 
+func (s renameSwapper) PublishSiblingOnDisk(jobID, converted, sibling, hash string, _ swap.DiskFolder) (swap.Record, error) {
+	return s.PublishSibling(jobID, converted, sibling, hash)
+}
+
 func (s renameSwapper) Resume(r swap.Record) (swap.Record, error) { return r, nil }
 
 func (s renameSwapper) ResumeSettled(r swap.Record, _ func(swap.Record) error) (swap.Record, error) {
@@ -93,6 +97,14 @@ func (s renameSwapper) Replace(jobID, path, converted string, original, verified
 
 func (s renameSwapper) ReplaceOnMember(jobID, path, converted string, original, verified fsops.Identity, _ swap.MemberRoute) (swap.Record, error) {
 	return s.Replace(jobID, path, converted, original, verified)
+}
+
+func (s renameSwapper) PublishWaiting(p swap.Waiting) (swap.Record, error) {
+	return s.PublishSibling(p.JobID, p.Converted, p.Sibling, p.FullHash)
+}
+
+func (s renameSwapper) ProveRenumbered(context.Context, swap.Renumbered) (swap.Proven, error) {
+	return nil, errors.New("the server's tests prove nothing")
 }
 
 func (s renameSwapper) ConfirmVisible(_ context.Context, r swap.Record) (swap.Record, error) {

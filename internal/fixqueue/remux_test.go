@@ -138,6 +138,7 @@ func TestTheRemuxIsNeverAReplace(t *testing.T) {
 // included: the originals choice is the owner's, and only a side-by-side
 // library writes a copy in this release.
 func TestTheRemuxFollowsTheShutGate(t *testing.T) {
+	shutGate(t)
 	r, _, _ := replaceRig(t, placement.ReplaceKeep)
 	r.start()
 	m := r.film("M", 10)

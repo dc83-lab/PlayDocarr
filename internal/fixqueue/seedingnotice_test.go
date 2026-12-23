@@ -343,6 +343,7 @@ func TestSeedingNoticeWithoutAHandlerStillMarks(t *testing.T) {
 
 // Behind the shut gate nothing is tracked and nothing is told.
 func TestSeedingNoticeNeedsTheGate(t *testing.T) {
+	shutGate(t)
 	r := newRig(t)
 	j := newMemJournal()
 	r.journal, r.swapper = j, &fakeSwapper{j: j}

@@ -71,6 +71,7 @@ func allowance(t *testing.T, lib map[string]any, preset string) map[string]any {
 }
 
 func TestPlacementShowsTheProbeAndThePresetsItAllows(t *testing.T) {
+	shutGate(t)
 	f := &fakeFS{caps: map[string]fsops.Capabilities{"/lib/a": fullCaps, "/lib/b": linkOnly, "/lib/c": nothing},
 		err: map[string]error{"/lib/d": errors.New("probe: cannot create scratch directory: read-only file system")}, calls: map[string]int{}}
 	s, h := newProbeServer(t, nil, f, "/lib/a", "/lib/b", "/lib/c", "/lib/d")
@@ -128,6 +129,7 @@ func TestPlacementShowsTheProbeAndThePresetsItAllows(t *testing.T) {
 }
 
 func TestStrongestPolicyNamesTheMemberDiskRoute(t *testing.T) {
+	shutGate(t)
 	via, no := linkOnly, linkOnly
 	via.Member = &fsops.MemberProbe{Qualified: true}
 	no.Member = &fsops.MemberProbe{Reason: "a disk is not mounted"}
@@ -200,7 +202,9 @@ func TestTheProbeEndpointProbesAndStoresARealRoot(t *testing.T) {
 		t.Fatalf("the list has no free_bytes: %v", lm)
 	}
 	// link(2) works on every test filesystem, so keep-both is allowed.
-	if allowance(t, m, "side_by_side")["allowed"] != true || allowance(t, m, "replace_keep_seeding")["allowed"] != false {
+	// Replacing follows what the trial exchange found on this filesystem.
+	rep := allowance(t, m, "replace_keep_seeding")
+	if allowance(t, m, "side_by_side")["allowed"] != true || rep["allowed"] != rep["filesystem_supports"] {
 		t.Fatalf("%v", m["allowed_presets"])
 	}
 	if left, _ := os.ReadDir(root); len(left) != 0 {

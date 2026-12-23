@@ -200,6 +200,12 @@ func TestUIMemberDiskSwitch(t *testing.T) {
 			t.Errorf("memberDiskHTML does not contain %q", want)
 		}
 	}
+	// A pool that does not qualify can be tested again where it is said, in the first run too.
+	for _, want := range []string{"data-mprobe=", "querySelectorAll('button[data-mprobe]')", "root: o.root}, o.replace_enabled)"} {
+		if !strings.Contains(js, want) {
+			t.Errorf("no way to check a pool's disks again: %q", want)
+		}
+	}
 	for _, want := range []string{"${memberDiskHTML(l, pv.replace_enabled)}", "if (md && !md.disabled) body.member_disk_replace = md.checked;",
 		"${esc(cap1(l.placement_note))}", "${poolPlace(r)}", "${poolPendingLine(wk)}", "const v = wk.pool_visibility;",
 		"${poolPlace(x)}", "esc(cap1(x.placement_note))", "On the pool's disk ${esc(r.disk)}."} {
@@ -250,12 +256,11 @@ func TestFixRowSaysThePoolIsPending(t *testing.T) {
 func TestHealthSaysWhatMayHappenToOriginals(t *testing.T) {
 	s := New(Config{})
 	for _, open := range []bool{false, true} {
-		gateOpenForTests = open
-		if h := s.healthFixes(); h["replace_enabled"] != open || h["held_purge_enabled"] != false {
+		gate(t, open)
+		if h := s.healthFixes(); h["replace_enabled"] != open || h["held_purge_enabled"] != true {
 			t.Errorf("gate open %v: %v", open, h)
 		}
 	}
-	gateOpenForTests = false
 	sv := srv("")
 	defer sv.Close()
 	js := get(t, sv.URL, "/app.js")

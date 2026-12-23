@@ -92,6 +92,20 @@ func (*PinnedDir) Path(base string) string                    { return "/proc/se
 func (*PinnedDir) Recheck() error                             { return ErrUnsupported }
 func (*PinnedDir) Close() error                               { return nil }
 
+// Pair cannot be made off Linux: OpenPair always fails.
+type Pair struct{}
+
+func OpenPair(dir string, id DirIdentity, original, cp PairFile) (*Pair, error) {
+	return nil, ErrUnsupported
+}
+func (*Pair) Prove(context.Context) error { return ErrUnsupported }
+func (*Pair) Original() Identity          { return Identity{} }
+func (*Pair) Copy() Identity              { return Identity{} }
+func (*Pair) Pin() *PinnedDir             { return &PinnedDir{} }
+func (*Pair) Exchange() error             { return ErrUnsupported }
+func (*Pair) Exchanged() error            { return ErrUnsupported }
+func (*Pair) Close() error                { return nil }
+
 // OwnHandlesUnder cannot tell off Linux, and says so instead of "none".
 func OwnHandlesUnder(path string) []string {
 	return []string{"unknown: this platform does not list open files"}

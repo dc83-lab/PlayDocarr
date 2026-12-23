@@ -120,7 +120,9 @@ func TestUILibraryOneFixPath(t *testing.T) {
 		"A lossy film (full enhancement layer) waits on its plan for its own yes.")
 	// The direct queue stays in the API, and says the page uses plans.
 	spec := get(t, s.URL, "/api/v1/openapi.yaml")
-	if i := strings.Index(spec, "  /fixes:\n"); i < 0 || !strings.Contains(spec[i:i+5000], "The web page never calls it: every fix it asks for is a test-first plan (POST /plans with source_ids)") {
+	_, fixes, _ := strings.Cut(spec, "\n  /fixes:\n")
+	fixes, _, _ = strings.Cut(fixes, "\n  /")
+	if !strings.Contains(fixes, "The web page never calls it: every fix it asks for is a test-first plan (POST /plans with source_ids)") {
 		t.Error("POST /fixes does not say the page uses plans")
 	}
 }

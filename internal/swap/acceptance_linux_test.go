@@ -203,6 +203,7 @@ func TestAcceptance(t *testing.T) {
 		t.Run("undo/import-before-exchange", e.undoReplaceImportBeforeExchange)
 		t.Run("fix-queue/exchange-publish", e.fixQueueExchangePublish)
 		t.Run("fix-queue/replace-after-seeding", e.fixQueueReplaceAfterSeeding)
+		t.Run("renumbered-after-seeding", e.renumberedSuite)
 		if e.caps.MoveNoReplace { // the fix queue offers "Delete original" only there
 			t.Run("fix-queue/delete-original", e.fixQueueDeleteOriginal)
 		}
@@ -1047,7 +1048,7 @@ func (e env) runCrash(t *testing.T, cc crashCase) {
 		out, err := c.swapper().Resume(r)
 		wantErr(t, err, cc.err)
 		t.Logf("resumed %s from %s: %s %s", r.JobID, r.State, out.State, out.Note)
-		if c.on != nil && out.State == swap.StateDone && cc.op != swap.OpPurge {
+		if c.on != nil && out.State == swap.StateDone && cc.op != swap.OpPurge && cc.op != swap.OpKeepBoth {
 			c.confirm(out) // the restart finished it, and the pool comes to serve it
 		}
 	}
@@ -1142,7 +1143,13 @@ func crashHelper(spec string) {
 			r, err = s.Replace("j1", j.Name, j.Temp, j.Original, copyNow(j.Temp))
 		}
 	case swap.OpKeepBoth:
-		r, err = s.PublishSibling("j1", j.Temp, j.Sibling, "")
+		if j.Route != nil {
+			inPool := func(p string) string { return filepath.Join(j.Route.PoolDir, filepath.Base(p)) }
+			r, err = s.PublishSiblingOnDisk("j1", inPool(j.Temp), inPool(j.Sibling), copyVerified(j.Temp).FullHash,
+				swap.DiskFolder{Dir: filepath.Dir(j.Name), ID: j.Route.DirID})
+		} else {
+			r, err = s.PublishSibling("j1", j.Temp, j.Sibling, "")
+		}
 	case swap.OpUndoReplace:
 		r, err = s.UndoReplace("u1", j.Done)
 	case swap.OpUndoKeepBoth:

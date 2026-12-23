@@ -798,6 +798,13 @@ type ProposeRequest struct {
 	// no decision opens, nothing is queued or sent, and an idempotency key is
 	// not looked up.
 	DryRun bool
+	// Tests, when set, makes the plan of a person's accepted consent card
+	// (firsttests.go): exactly these films test their kinds and are approved by
+	// the request itself. SourceIDs then go with ReportID.
+	Tests []string
+	// Commit, with Tests, runs once every test is queued: it records what the
+	// card allows. When it fails nothing stays queued.
+	Commit func() error
 }
 
 // Propose makes a plan, or returns the plan that already holds the request's
@@ -840,7 +847,11 @@ func (s *Service) Propose(ctx context.Context, req ProposeRequest) (Plan, bool, 
 	if utf8.RuneCountInString(req.IdempotencyKey) > 200 {
 		return Plan{}, false, fmt.Errorf("%w: an idempotency key is at most 200 characters", ErrBadRequest)
 	}
-	if req.ReportID != "" && len(req.SourceIDs) > 0 {
+	if len(req.Tests) > 0 {
+		if err := s.checkTestsRequest(req); err != nil {
+			return Plan{}, false, err
+		}
+	} else if req.ReportID != "" && len(req.SourceIDs) > 0 {
 		return Plan{}, false, fmt.Errorf("%w: name a report or source ids, not both", ErrBadRequest)
 	}
 	if req.ReportID == "" && len(req.SourceIDs) == 0 {
@@ -904,14 +915,19 @@ func (s *Service) Propose(ctx context.Context, req ProposeRequest) (Plan, bool, 
 		p.Items = append(p.Items, it)
 	}
 	if p.perKind() {
-		if err := s.sortKinds(&p, built.DeviceName); err != nil {
+		if err := s.sortKinds(&p, built.DeviceName, req.Tests); err != nil {
+			return Plan{}, false, err
+		}
+	}
+	if len(req.Tests) > 0 {
+		if err := s.approveTests(&p, req.Tests, req.By); err != nil {
 			return Plan{}, false, err
 		}
 	}
 	p.PlanHash = PlanHash(p)
 	// An agent's "fix everything without a test" waits for the owner: it
 	// skips the check a person would otherwise make on the device.
-	if s.autoApproves(p) && (p.Mode != ModeUntested || req.By.Person()) {
+	if len(req.Tests) == 0 && s.autoApproves(p) && (p.Mode != ModeUntested || req.By.Person()) {
 		for i := range p.Items {
 			if it := &p.Items[i]; !it.needsApproval() && it.State == ItemPending {
 				it.State, it.ApprovedAt, it.ApprovedBy = ItemApproved, now, RoleServer
@@ -941,7 +957,12 @@ func (s *Service) Propose(ctx context.Context, req ProposeRequest) (Plan, bool, 
 		old, err = s.advance(old, nil)
 		return old, false, err
 	}
-	if p, err = s.advance(p, nil); err != nil {
+	p, err = s.advance(p, nil)
+	if len(req.Tests) > 0 {
+		p, err = s.commitTests(p, req, err)
+		return p, err == nil, err
+	}
+	if err != nil {
 		return p, true, err
 	}
 	// Asked only of a plan that still has work to run: a plan that ended at
@@ -975,8 +996,9 @@ func (s *Service) asksNow(p Plan) bool {
 // a confirmed kind, and every kind of an untested plan, queues in its own
 // batch with no first-copy check; any other kind of a test-first plan gets
 // one test film (typical, then quickest) in its own batch, and its other
-// films are held.
-func (s *Service) sortKinds(p *Plan, deviceName string) error {
+// films are held. With tests (an accepted consent card) the film that tests a
+// kind is the one named there, and a kind with none is left out of the plan.
+func (s *Service) sortKinds(p *Plan, deviceName string, tests []string) error {
 	if deviceName == "" {
 		deviceName = "this device"
 	}
@@ -1006,6 +1028,10 @@ func (s *Service) sortKinds(p *Plan, deviceName string) error {
 					Reason: fmt.Sprintf("this fix does not work on %s (%s); clear it under Devices to offer it again", deviceName, st.Name)})
 				drop[i] = true
 			}
+		case len(tests) > 0 && (st.State == KindConfirmed || !slices.ContainsFunc(idx, func(i int) bool { return slices.Contains(tests, p.Items[i].SourceID) })):
+			for _, i := range idx {
+				drop[i] = true
+			}
 		case p.Mode == ModeUntested || st.State == KindConfirmed:
 			for _, i := range idx {
 				p.Items[i].Batch, p.Items[i].NoCanary = batch, true
@@ -1013,7 +1039,7 @@ func (s *Service) sortKinds(p *Plan, deviceName string) error {
 		default:
 			test := testItem(p.Items, idx)
 			for _, i := range idx {
-				if i == test {
+				if len(tests) > 0 && slices.Contains(tests, p.Items[i].SourceID) || len(tests) == 0 && i == test {
 					p.Items[i].Test, p.Items[i].Batch = true, batch
 				} else {
 					p.Items[i].State = ItemHeld

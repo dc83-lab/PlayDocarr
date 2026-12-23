@@ -8,6 +8,7 @@ package placement
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/dc83-lab/playdocarr/internal/words"
@@ -26,11 +27,11 @@ const (
 
 // ReplaceGateOpen: the replace acceptance test (A/A′/B on a real Linux
 // filesystem in CI) and the live gate runs have passed and the owner opened
-// replace for a release. False in every release so far; while it is false no
+// replace for a release (1.1, owner 2026-12-22). While it is false no
 // replace preset acts, whatever a probe says (CONTRIBUTING.md). It is the one value
 // a release flips: every package that acts on replace reads it, and each has
 // only an unexported test hook beside it (never an env var, flag or setting).
-const ReplaceGateOpen = false
+const ReplaceGateOpen = true
 
 // Presets in the order the UI lists them.
 var Presets = []Preset{ReportOnly, SideBySide, ReplaceKeep, WaitOneLink}
@@ -95,6 +96,47 @@ type Settings struct {
 	// when MemberDiskReplace turns on, cleared when it turns off; never taken
 	// from a client.
 	MemberDiskReplaceSince *time.Time `json:"member_disk_replace_since"`
+	// ReplaceSince is when a replace preset was chosen in a version that acts on
+	// it. Set by the server when one is saved, cleared by any other preset;
+	// never taken from a client. A replace preset stored without it dates from
+	// a version where replacing was off, and does not act (Settled).
+	ReplaceSince *time.Time `json:"replace_since"`
+	// ReplaceUnconfirmed: such an older choice is stored, and the library is
+	// report only until the owner chooses again. Told, never stored.
+	ReplaceUnconfirmed bool `json:"replace_unconfirmed,omitempty"`
+}
+
+// ReplaceUnconfirmedNote is what the owner reads beside such a library.
+const ReplaceUnconfirmedNote = "Replacing originals was chosen for this library in a version that could not replace yet, " +
+	"so nothing is fixed here until you choose again what happens to the originals"
+
+// Settled returns stored settings as they act: a replace preset without
+// ReplaceSince is report only until the owner chooses again
+// (docs/decisions/2026-12-22-new-user-journey.md).
+func (s Settings) Settled() Settings {
+	s.ReplaceUnconfirmed = false
+	if s.Preset.IsReplace() && s.ReplaceSince == nil {
+		s.Preset, s.ReplaceUnconfirmed = ReportOnly, true
+	}
+	return s
+}
+
+// StampReplace sets ReplaceSince from the settings saved before (prev), as
+// StampConsent does for the purge consent. Whatever a client sent for it is
+// overwritten.
+func (s Settings) StampReplace(prev Settings, now time.Time) Settings {
+	s.ReplaceUnconfirmed = false
+	switch {
+	case !s.Preset.IsReplace():
+		s.ReplaceSince = nil
+	case prev.Preset.IsReplace() && prev.ReplaceSince != nil:
+		t := *prev.ReplaceSince
+		s.ReplaceSince = &t
+	default:
+		t := now.UTC().Truncate(time.Second)
+		s.ReplaceSince = &t
+	}
+	return s
 }
 
 // Defaults: report only, nothing pre-selected beyond it.
@@ -124,7 +166,7 @@ func (s Settings) Validate() error {
 
 // Facts are what the caller measured about one file just before acting.
 type Facts struct {
-	// GateOpen: the replace gate passed (spec §2.13). Off in every release so far.
+	// GateOpen: the replace gate is open (spec §2.13; ReplaceGateOpen).
 	GateOpen bool
 	// ExchangeSupported: the library's trial exchange passed (refused on
 	// pooled filesystems such as mergerfs).
@@ -285,19 +327,36 @@ const SingleLinkScansToReplace = 2
 const LinkScanEvery = time.Hour
 
 // PublishMode is how a fix on a library with replace preset p publishes once
-// the gate is open: `replace, keep seeding` exchanges at once (the original is
-// held under a hidden name, so a torrent linked to it keeps seeding);
-// `wait for one link` is the 2026-11-22 rule, copy now and replace after
-// seeding: the copy goes side by side, and replaces the original only after
-// SingleLinkScansToReplace scans in a row saw the original at one link
-// (LaterReplaceDue). Any other preset is not a replace preset: None.
-func PublishMode(p Preset) (Action, string) {
+// the gate is open, given the seeding answer and the link count read at the
+// film's turn: `replace, keep seeding` exchanges at once whatever they say (the
+// original is held under a hidden name, so a torrent linked to it keeps
+// seeding). `wait for one link` decides per film
+// (docs/decisions/2026-12-22-replace-per-film-by-seeding.md): a film that is not
+// seeding (Seeding.Quiet) is exchanged at once; one that seeds, or whose answer
+// is not known, gets its copy side by side, and the copy replaces the original
+// only after SingleLinkScansToReplace quiet scans in a row (LaterReplaceDue).
+// One quiet reading is enough to exchange at once, because the original stays
+// on disk as it is, under its hidden name. Any other preset is not a replace
+// preset: None.
+func PublishMode(p Preset, s Seeding, links int) (Action, string) {
 	switch p {
 	case ReplaceKeep:
 		return Exchange, ""
 	case WaitOneLink:
-		return PlaceBy, fmt.Sprintf("the copy goes side by side now; it replaces the original once %d scans in a row, at least %s apart, see the original with no other link (seeding ended)",
-			SingleLinkScansToReplace, LinkScanEvery)
+		if s.Quiet(links) {
+			return Exchange, ""
+		}
+		why := "the original may still be seeding"
+		switch {
+		case s.State == SeedingYes && s.Source != SourceLinks && s.Reason != "":
+			why = s.Reason
+		case links > 1:
+			why = fmt.Sprintf("the original has %d links, probably seeding", links)
+		case links <= 0:
+			why = "whether the original is still seeding is not known"
+		}
+		return PlaceBy, fmt.Sprintf("%s; the copy goes side by side now and replaces the original once %d scans in a row, at least %s apart, find it no longer seeding",
+			why, SingleLinkScansToReplace, LinkScanEvery)
 	}
 	return None, "not a replace preset"
 }
@@ -330,9 +389,25 @@ const (
 	NotFixing = "report_only"
 )
 
+// How a library that replaces originals does it (owner decision 2026-12-22).
+const (
+	// PerFilm: a film that is not seeding is replaced at once; one that is gets
+	// its copy beside it and is replaced when seeding ends (WaitOneLink).
+	PerFilm = "per_film"
+	// AtOnce: every film is replaced at once, and seeding goes on from the hidden
+	// original (ReplaceKeep).
+	AtOnce = "at_once"
+)
+
+// replaceWays are the presets the two ways mean.
+var replaceWays = map[string]Preset{PerFilm: WaitOneLink, AtOnce: ReplaceKeep}
+
 // Originals is the originals view of one library's settings.
 type Originals struct {
 	Choice string `json:"choice"`
+	// ReplaceWhen is PerFilm or AtOnce on a library that replaces originals, ""
+	// otherwise.
+	ReplaceWhen string `json:"replace_when,omitempty"`
 	// KeepOriginalDays is RetentionDays: how long a replaced original is held
 	// for undo (and an undone copy's hidden name is kept).
 	KeepOriginalDays int        `json:"keep_original_days"`
@@ -347,20 +422,28 @@ func OriginalsOf(s Settings) Originals {
 	case s.Preset == SideBySide:
 		o.Choice = KeepBoth
 	case s.Preset.IsReplace():
-		o.Choice = Replace
+		o.Choice, o.ReplaceWhen = Replace, WayOf(s.Preset)
 	default:
 		o.Choice = NotFixing
 	}
 	return o
 }
 
+// WayOf is the way the replace preset p stands for, "" for any other preset.
+func WayOf(p Preset) string {
+	for way, preset := range replaceWays {
+		if preset == p {
+			return way
+		}
+	}
+	return ""
+}
+
 // Why a library with a replace preset, on a pool that can replace only through
-// its member disks, gets a side-by-side copy instead (MemberRootAction).
+// its member disks, gets side-by-side copies for good (MemberRootAction).
 const (
 	MemberOptInOff = "this library's pool can replace a file only through the disk that holds it, and that is turned off for this library, " +
 		"so the copy goes side by side and the original stays; the owner turns it on in Settings → Libraries (replace through the pool's disk)"
-	MemberNoLaterReplace = "this library's pool can replace a file only through the disk that holds it, and replacing after seeding has ended " +
-		"is not available that way yet, so the copy goes side by side and the original stays"
 )
 
 // MemberRootAction is how a fix publishes in a library with a replace preset
@@ -372,8 +455,6 @@ func MemberRootAction(s Settings) (Action, string) {
 		return None, "not a replace preset"
 	case !s.MemberDiskReplace:
 		return PlaceBy, MemberOptInOff
-	case s.Preset != ReplaceKeep:
-		return PlaceBy, MemberNoLaterReplace
 	}
 	return Exchange, ""
 }
@@ -395,23 +476,38 @@ func LossyOriginalNote(s Settings, gateOpen bool) string {
 	case !s.AutoPurge:
 		when = "when you delete it (a purge you start), " + words.Count(s.RetentionDays, "day", "") + " after the copy is verified at the earliest"
 	case s.RetentionDays == 0:
-		when = "at the first quiet moment after the copy is verified"
+		when = "at the first quiet moment after the copy is verified at the earliest, once every check passes"
 	default:
-		when = words.Count(s.RetentionDays, "day", "") + " after the copy is verified, at a quiet moment"
+		when = words.Count(s.RetentionDays, "day", "") + " after the copy is verified at the earliest, once every check passes"
 	}
-	return "The original will be deleted " + when + " (a film still seeding keeps it until seeding ends); " +
-		"the picture data this fix drops cannot come back."
+	return "The original will be deleted " + when + " (a film still seeding keeps it until seeding ends)" + lostForGood
+}
+
+// lostForGood ends LossyOriginalNote; LosslessOriginalNote leaves it out.
+const lostForGood = "; the picture data this fix drops cannot come back."
+
+// LosslessOriginalNote is a LossyOriginalNote for a fix that drops no picture
+// data: when the original goes, without a loss that is not there.
+func LosslessOriginalNote(lossy string) string {
+	if when, ok := strings.CutSuffix(lossy, lostForGood); ok {
+		return when + "."
+	}
+	return lossy
 }
 
 // WithOriginals applies a person's originals choice to the settings in force
 // and returns the new settings, not yet validated. Report only stops fixing in
 // the library, with no consent to purge; keep both is side by side with no
-// consent to purge; replace is ReplacePreset with the days as the retention
-// period and the consent on. now stamps a consent newly given. Other fields
+// consent to purge; replace is the preset of the way when names (PerFilm or
+// AtOnce; "" keeps the way the library replaces by now, else ReplacePreset) with
+// the days as the retention period and the consent on. now stamps a consent newly given. Other fields
 // (shared path, floor, label, hold while linked, and the retention days unless
 // replace sets them) stay as saved.
-func WithOriginals(cur Settings, choice string, days int, cleanerMeasurementPassed bool, now time.Time) (Settings, error) {
+func WithOriginals(cur Settings, choice, when string, days int, cleanerMeasurementPassed bool, now time.Time) (Settings, error) {
 	s := cur
+	if when != "" && choice != Replace {
+		return cur, fmt.Errorf("replace_when goes with the choice %s only", Replace)
+	}
 	switch choice {
 	case NotFixing:
 		s.Preset, s.AutoPurge = ReportOnly, false
@@ -421,7 +517,16 @@ func WithOriginals(cur Settings, choice string, days int, cleanerMeasurementPass
 		if days < 0 || days > MaxRetentionDays {
 			return cur, fmt.Errorf("keep_original_days must be 0 to %d", MaxRetentionDays)
 		}
-		s.Preset, s.RetentionDays, s.AutoPurge = ReplacePreset(cleanerMeasurementPassed), days, true
+		preset, known := replaceWays[when]
+		switch {
+		case when != "" && !known:
+			return cur, fmt.Errorf("replace_when must be %s or %s", PerFilm, AtOnce)
+		case when == "" && cur.Preset.IsReplace():
+			preset = cur.Preset
+		case when == "":
+			preset = ReplacePreset(cleanerMeasurementPassed)
+		}
+		s.Preset, s.RetentionDays, s.AutoPurge = preset, days, true
 	default:
 		return cur, fmt.Errorf("choice must be %s, %s or %s", NotFixing, KeepBoth, Replace)
 	}

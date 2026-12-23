@@ -189,6 +189,7 @@ func TestLosslessConsentRecordsWhenItWasGiven(t *testing.T) {
 }
 
 func TestPlacementSettingsPerLibraryRoot(t *testing.T) {
+	shutGate(t) // the settings alone; with the gate open a preset also needs this root's probe
 	r := newPrefsRig(t, "/library/films", "/library/films/", "", "/library/series")
 	code, m := r.call("GET", "/settings/placement", "")
 	libs, _ := m["libraries"].([]any)

@@ -17,7 +17,8 @@ import (
 // large Sonarr still being read, or one that did not answer, leaves the rest
 // of the index and its own last list in use. The report says once, per
 // instance, that it is still being read or could not be read. The seeding
-// check and the rescan after a fix read the index. A connection that is
+// check and the rescan after a fix read the index, and read an instance that has
+// no list yet themselves (after a restart, no library read may come for a day). A connection that is
 // edited or removed drops its list at once (forgetArr).
 
 // arrReadTimeout bounds one instance's read in the background: a large
@@ -71,6 +72,7 @@ type arrRead struct {
 	// settings changed or it was removed, so a dropped read sends nothing more.
 	cancel context.CancelFunc
 	fail   *arr.ReadFailure // set before done is closed; nil = the read worked
+	at     time.Time        // when it was started
 }
 
 func (r *arrRead) ended() bool {
@@ -157,6 +159,53 @@ func (s *Server) readArr(ctx context.Context) []ConnectionNote { return s.readAr
 // readArrWaiting is readArr with its own wait (0 = arrReportWait): the rescan
 // after a fix runs off the fix's path and may wait for a first read.
 func (s *Server) readArrWaiting(ctx context.Context, wait time.Duration) []ConnectionNote {
+	return s.readArrPicked(ctx, wait, nil)
+}
+
+// arrRetryAfter is how long after a failed read readUnreadArr tries that
+// instance again: a count over many films must not ask a down *arr for each.
+const arrRetryAfter = time.Minute
+
+// readUnreadArr reads the instances that have no list yet, for a question that
+// comes before any library read: a restart forgets the lists, and an *arr may
+// start later than this service. It waits (arrReportWait at most) only for a
+// read it starts itself; one already running is left to end, and the lists
+// that are there are not read again.
+func (s *Server) readUnreadArr(ctx context.Context, conns []ArrConnection) {
+	due := s.unreadArr(conns)
+	h := &s.arrIndex
+	h.mu.Lock()
+	for _, a := range conns {
+		if r := h.reads[a.ID]; r != nil && r.fp == arrFingerprint(a) && (!r.ended() || s.now().Sub(r.at) < arrRetryAfter) {
+			delete(due, a.ID)
+		}
+	}
+	h.mu.Unlock()
+	if len(due) > 0 {
+		s.readArrPicked(ctx, 0, due)
+	}
+}
+
+// unreadArr is the instances that have no list with their present settings,
+// without those whose path map does not parse: a library read reports these.
+func (s *Server) unreadArr(conns []ArrConnection) map[string]bool {
+	h := &s.arrIndex
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := map[string]bool{}
+	for _, a := range conns {
+		if p, ok := h.parts[a.ID]; ok && p.fp == arrFingerprint(a) {
+			continue
+		}
+		if _, err := a.ArrPathMap(); err == nil {
+			out[a.ID] = true
+		}
+	}
+	return out
+}
+
+// readArrPicked is readArrWaiting for the instances in only; nil = all.
+func (s *Server) readArrPicked(ctx context.Context, wait time.Duration, only map[string]bool) []ConnectionNote {
 	conns, err := s.Connections()
 	if err != nil {
 		s.logf("connections: %v", err)
@@ -173,6 +222,9 @@ func (s *Server) readArrWaiting(ctx context.Context, wait time.Duration) []Conne
 	var wants []want
 	h := &s.arrIndex
 	for _, a := range conns.Arr {
+		if only != nil && !only[a.ID] {
+			continue
+		}
 		pm, err := a.ArrPathMap()
 		if err != nil {
 			f := arr.ReadFailure{Instance: a.ID, Kind: a.Kind, Name: a.Name, Code: CodeBadPathMap}
@@ -189,7 +241,7 @@ func (s *Server) readArrWaiting(ctx context.Context, wait time.Duration) []Conne
 		r := h.reads[a.ID]
 		if r == nil || r.ended() {
 			rctx, cancel := context.WithTimeout(context.Background(), arrReadTimeout)
-			r = &arrRead{fp: arrFingerprint(a), done: make(chan struct{}), cancel: cancel}
+			r = &arrRead{fp: arrFingerprint(a), done: make(chan struct{}), cancel: cancel, at: s.now()}
 			h.reads[a.ID] = r
 			go s.readArrInstance(rctx, in, r)
 		}

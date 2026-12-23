@@ -5,6 +5,7 @@
 //
 //	go run ./scripts/demo -seed DIR [-listen ADDR]  write DIR/dpd.db with demo rows (its connectors on ADDR), then exit
 //	go run ./scripts/demo -stubs DIR                 write the stand-in media tools run.sh uses into DIR, then exit
+//	go run ./scripts/demo -views URL -listen ADDR   serve views of the playdocarr at URL: each set-up step and Home state
 //	go run ./scripts/demo [-listen ADDR]            serve the fake Jellyfin, Radarr, Sonarr and qBittorrent (default 127.0.0.1:8096)
 package main
 
@@ -21,7 +22,13 @@ func main() {
 	seedDir := flag.String("seed", "", "write DIR/dpd.db with demo rows and exit")
 	listen := flag.String("listen", fakeAddr, "address of the fake Jellyfin and connectors")
 	stubDir := flag.String("stubs", "", "write the stand-in media tools into DIR and exit")
+	viewsOf := flag.String("views", "", "serve the new-user journey as views of the playdocarr at this URL")
 	flag.Parse()
+	if *viewsOf != "" {
+		log.Printf("journey views on http://%s/demo/", *listen)
+		s := &http.Server{Addr: *listen, Handler: journeyHandler(*viewsOf, time.Now()), ReadHeaderTimeout: 10 * time.Second}
+		log.Fatal(s.ListenAndServe())
+	}
 	if *stubDir != "" {
 		if err := writeStubs(*stubDir); err != nil {
 			fmt.Fprintln(os.Stderr, "demo: stubs:", err)

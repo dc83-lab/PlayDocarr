@@ -82,15 +82,32 @@ func TestDecide(t *testing.T) {
 }
 
 func TestPublishMode(t *testing.T) {
-	if a, _ := PublishMode(ReplaceKeep); a != Exchange {
-		t.Fatalf("replace, keep seeding: %s", a)
-	}
-	if a, why := PublishMode(WaitOneLink); a != PlaceBy || why == "" {
-		t.Fatalf("wait for one link copies side by side first and says why: %s %q", a, why)
-	}
-	for _, p := range []Preset{ReportOnly, SideBySide, "auto"} {
-		if a, _ := PublishMode(p); a != None {
-			t.Fatalf("%s is not a replace preset: %s", p, a)
+	qNo := Seeding{State: SeedingNo, Source: SourceQBittorrent}
+	qYes := Seeding{State: SeedingYes, Source: SourceQBittorrent, Reason: "qBittorrent: still seeding as A"}
+	hint := Seeding{State: SeedingYes, Source: SourceQBittorrentHint, Reason: "may still be seeding"}
+	for _, c := range []struct {
+		p     Preset
+		s     Seeding
+		links int
+		want  Action
+		why   string
+	}{
+		{ReplaceKeep, qYes, 3, Exchange, ""}, // at once whatever the seeding answer
+		{ReplaceKeep, Seeding{}, 0, Exchange, ""},
+		{WaitOneLink, Seeding{}, 1, Exchange, ""}, // nothing links it: not seeding
+		{WaitOneLink, qNo, 3, Exchange, ""},       // qBittorrent's definite no beats the links
+		{WaitOneLink, Seeding{State: SeedingNo, Source: SourceLinks}, 1, Exchange, ""},
+		{WaitOneLink, Seeding{}, 2, PlaceBy, "2 links"},
+		{WaitOneLink, Seeding{}, 0, PlaceBy, "not known"},
+		{WaitOneLink, qYes, 1, PlaceBy, "still seeding as A"},
+		{WaitOneLink, hint, 1, PlaceBy, "may still be seeding"},
+		{WaitOneLink, Seeding{State: SeedingUnknown}, 0, PlaceBy, "not known"},
+		{ReportOnly, qNo, 1, None, "not a replace preset"},
+		{SideBySide, qNo, 1, None, "not a replace preset"},
+		{"auto", qNo, 1, None, "not a replace preset"},
+	} {
+		if a, why := PublishMode(c.p, c.s, c.links); a != c.want || !strings.Contains(why, c.why) || (c.why == "") != (why == "") {
+			t.Errorf("%s %+v links %d: %s %q, want %s %q", c.p, c.s, c.links, a, why, c.want, c.why)
 		}
 	}
 }
@@ -247,7 +264,7 @@ func TestOriginalsView(t *testing.T) {
 		t.Fatalf("report only reads as %q", o.Choice)
 	}
 
-	rep, err := WithOriginals(cur, Replace, 3, false, now)
+	rep, err := WithOriginals(cur, Replace, "", 3, false, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +282,7 @@ func TestOriginalsView(t *testing.T) {
 	}
 
 	// Changing the days later keeps the time the consent was first given.
-	again, err := WithOriginals(rep, Replace, 0, false, now.Add(time.Hour))
+	again, err := WithOriginals(rep, Replace, "", 0, false, now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +291,7 @@ func TestOriginalsView(t *testing.T) {
 	}
 
 	// Keep both withdraws the consent.
-	kb, err := WithOriginals(again, KeepBoth, 99, false, now)
+	kb, err := WithOriginals(again, KeepBoth, "", 99, false, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +303,7 @@ func TestOriginalsView(t *testing.T) {
 	}
 
 	// Report only stops fixing and withdraws the consent; the days, floor and label stay.
-	ro, err := WithOriginals(rep, NotFixing, 99, false, now)
+	ro, err := WithOriginals(rep, NotFixing, "", 99, false, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,16 +314,31 @@ func TestOriginalsView(t *testing.T) {
 		t.Fatalf("report only view: %+v", o)
 	}
 
-	if s, _ := WithOriginals(cur, Replace, 14, true, now); s.Preset != ReplaceKeep {
+	if s, _ := WithOriginals(cur, Replace, "", 14, true, now); s.Preset != ReplaceKeep {
 		t.Fatalf("after M1: %s", s.Preset)
 	}
 
+	// The two ways to replace; a save that names none keeps the one in force.
+	once, err := WithOriginals(cur, Replace, AtOnce, 3, false, now)
+	if err != nil || once.Preset != ReplaceKeep || OriginalsOf(once).ReplaceWhen != AtOnce {
+		t.Fatalf("at once: %v %+v", err, once)
+	}
+	if kept, err := WithOriginals(once, Replace, "", 5, false, now); err != nil || kept.Preset != ReplaceKeep || kept.RetentionDays != 5 {
+		t.Fatalf("the way was changed by a save that did not name it: %v %+v", err, kept)
+	}
+	if back, err := WithOriginals(once, Replace, PerFilm, 3, false, now); err != nil || back.Preset != WaitOneLink || OriginalsOf(back).ReplaceWhen != PerFilm {
+		t.Fatalf("per film: %v %+v", err, back)
+	}
+	if o := OriginalsOf(kb); o.ReplaceWhen != "" {
+		t.Fatalf("keep both has a way to replace: %+v", o)
+	}
+
 	for _, bad := range []struct {
-		choice string
-		days   int
-	}{{"delete", 3}, {"", 3}, {Replace, -1}, {Replace, MaxRetentionDays + 1}} {
-		if _, err := WithOriginals(cur, bad.choice, bad.days, false, now); err == nil {
-			t.Errorf("%q %d accepted", bad.choice, bad.days)
+		choice, when string
+		days         int
+	}{{"delete", "", 3}, {"", "", 3}, {Replace, "", -1}, {Replace, "", MaxRetentionDays + 1}, {Replace, "later", 3}, {KeepBoth, PerFilm, 3}} {
+		if _, err := WithOriginals(cur, bad.choice, bad.when, bad.days, false, now); err == nil {
+			t.Errorf("%+v accepted", bad)
 		}
 	}
 }

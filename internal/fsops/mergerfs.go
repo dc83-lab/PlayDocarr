@@ -3,6 +3,7 @@ package fsops
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -216,18 +217,18 @@ func probeMembersWith(d memberDeps, root string, exchangeErr error) *MemberProbe
 		}
 	}
 	tried := p.Reason == "" && static
-	failed := 0
+	var failed []string // each disk with its reason: a person has to know which one to mend
 	for i := range p.Branches {
 		b := &p.Branches[i]
 		if b.Reason != "" {
-			failed++
+			failed = append(failed, b.Path+": "+b.Reason)
 		} else if !tried {
 			b.Reason = "not tried: the pool does not qualify"
 		}
 		b.Qualified = b.Reason == ""
 	}
-	if p.Reason == "" && failed > 0 {
-		p.Reason = fmt.Sprintf("%d of %d disks of the pool do not qualify", failed, len(p.Branches))
+	if p.Reason == "" && len(failed) > 0 {
+		p.Reason = fmt.Sprintf("%d of %d disks of the pool do not qualify: %s", len(failed), len(p.Branches), strings.Join(failed, "; "))
 	}
 	p.Qualified = p.Reason == "" && len(p.Branches) > 0
 	return p
@@ -277,7 +278,13 @@ func tryMember(d memberDeps, b *MemberBranch, rel string) {
 	}
 	c, err := d.probe(dir)
 	b.LeftoverWarning = c.LeftoverWarning
+	own := filepath.Join(b.Path, rel)
 	switch {
+	case errors.Is(err, fs.ErrPermission) && dir != own:
+		// A disk that holds nothing of the library yet: the pool may put the
+		// next film there, so it has to pass too.
+		b.Reason = "the library has no folder on this disk yet and this service may not write in " + dir +
+			"; create " + own + " and make it writable for the user this service runs as, then test again"
 	case err != nil:
 		b.Reason = "the trial in " + dir + " could not run: " + err.Error()
 	case !c.Exchange:

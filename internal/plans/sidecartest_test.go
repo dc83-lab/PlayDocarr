@@ -283,7 +283,8 @@ func TestASidecarsSubtitlesThatDidNotShow(t *testing.T) {
 	}
 	got := Advice(SymptomCantFindCopy, fix.RecipeRemuxToMKV, diagnose.PlayerSettings{})
 	if got[0] != adviceTable[SymptomCantFindCopy][0] ||
-		got[len(got)-1] != "The original was never changed: you can always play it instead." {
+		got[len(got)-1] != "The original was never changed: play it instead where it sits next to the copy; where the copy took its place, "+
+			"undo the fix to get it back, as long as it is still kept." {
 		t.Fatalf("a copy's advice: %v", got)
 	}
 }

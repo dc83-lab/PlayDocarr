@@ -355,3 +355,26 @@ func TestWithRealClients(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// Decide is what a fix and the count beside the originals choice both follow.
+func TestDecide(t *testing.T) {
+	for _, c := range []struct {
+		pre   Answer
+		links int
+		state string
+		quiet bool
+	}{
+		{Answer{}, 1, NotSeeding, true}, // no connector: the links alone
+		{Answer{}, 2, Seeding, false},
+		{Answer{}, 0, NotKnown, false},
+		{Answer{State: Seeding, Source: SourceQBittorrentHint}, 1, Seeding, false},
+		{Answer{State: NotSeeding, Source: SourceQBittorrent}, 2, NotSeeding, true},
+		{Answer{State: NotKnown}, 2, Seeding, false},
+		{Answer{State: NotKnown}, 1, NotSeeding, true}, // nothing held it, and it has one name
+	} {
+		a, fact := Decide(c.pre, c.links)
+		if a.State != c.state || fact.Quiet(c.links) != c.quiet {
+			t.Errorf("%+v with %d links: %+v, quiet %v", c.pre, c.links, a, fact.Quiet(c.links))
+		}
+	}
+}

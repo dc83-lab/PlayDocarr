@@ -331,6 +331,7 @@ func TestSeedingNoticeSaysWhereTheFilesAre(t *testing.T) {
 // While the replace gate is shut no copy waits: the lists are empty, the
 // counts 0, whatever the records say.
 func TestSeedingRouteWhileTheGateIsShut(t *testing.T) {
+	shutGate(t)
 	rig, _ := seedingRig(t)
 	code, m := call(t, "GET", rig.url+"/api/v1/seeding", "env-owner", "", "")
 	if code != 200 || m["replace_enabled"] != false || len(m["waiting"].([]any)) != 0 || len(m["ended"].([]any)) != 0 {

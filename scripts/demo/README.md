@@ -41,7 +41,7 @@ names the library's retention days):
 
 What each screen shows:
 
-- **Home**: the verdict, the report's findings, and two open questions —
+- **Home**: the verdict and, as its main card, two open questions —
   the test copy of The Quiet Orchard waiting for "did it play right?" on the
   TV (with "Fix the remaining 1 anyway, untested"), and the agent's plan
   whose lossy film waits for your yes. The "Player results to share" card
@@ -97,8 +97,7 @@ What each screen shows:
     folder: the map turns an *arr path into this machine's path, and on this
     machine the library is the temp dir's, so no shorter rule exists. qBittorrent has
     one torrent still seeding (Ember and Ash) and one stopped; the page shows
-    seeding holds only while replacing originals is on, so no screen shows
-    them in this release.
+    seeding holds only for a library that replaces originals.
   - **Cleanup**: one undone copy eligible now (The Quiet Orchard, past the 14
     retention days) and one waiting with its date (Paper Moons). No library
     purges by itself; the purge button still needs your click, and the demo
@@ -109,6 +108,20 @@ What each screen shows:
     person would post. Nothing is sent: the demo has no network.
 
 `DEMO_LISTEN` and `DEMO_FAKE_ADDR` change the two addresses.
+
+## The new-user journey
+
+The demo is always mid-way: set up, with a test film waiting for its answer. To see every step of set-up and
+every state of Home, start it with an address for the views and open the list they serve:
+
+```sh
+DEMO_VIEWS=127.0.0.1:8788 scripts/demo/run.sh   # then open http://127.0.0.1:8788/demo/
+```
+
+A view is the same page with a few API answers changed on the way (`journey.go`): a server with nothing set up,
+the consent card with and without enough space, tonight, the morning after, fixes off, an error, another role.
+Nothing is written: the clicks that lead to the next screen show it, any other is refused with a message. The
+views share one state, so open one at a time. Their numbers and films are invented, the replacing disk too.
 
 The documentation's screenshots (`docs/screenshots/`) come from the running
 demo, with headless Chrome:

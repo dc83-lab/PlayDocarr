@@ -27,29 +27,19 @@ func TestUIHomeShareReminder(t *testing.T) {
 		`<a href="#/settings?a=s-sharing">Review the report →</a>`)
 }
 
-// Every way set-up ends — its last step and the two report-only exits — asks
-// the share question once, word for word, No preselected; "Open Home" saves
-// the answer before how set-up ended is written and the page leaves.
-func TestUIFirstRunShareQuestion(t *testing.T) {
+// The share question is asked once, on Home after set-up was left, word for
+// word and with nothing preselected; it is put away only once the answer is saved.
+func TestUIShareQuestionOnce(t *testing.T) {
 	s := srv("")
 	defer s.Close()
 	js := get(t, s.URL, "/app.js")
-	mustContain(t, "shareQuestionHTML", slice(t, js, "function shareQuestionHTML(st) {", "\n}\n"),
-		"const yes = !!(st.share || {}).prepare;",
-		"<legend>${esc(SHARE_QUESTION)}</legend>",
-		`<input type="radio" name="wshare" value="yes" ${yes ? 'checked' : ''}> Yes</label>`,
-		`<input type="radio" name="wshare" value="no" ${yes ? '' : 'checked'}> No</label>`)
-	mustContain(t, "wizDone", slice(t, js, "function wizDone(st) {", "\n}\n"), "${shareQuestionHTML(st)}", `<button id="whome">Open the dashboard</button>`)
-	stop := slice(t, js, "function wireWizStop(st) {", "\n}\n")
-	mustContain(t, "wireWizStop", stop, "${shareQuestionHTML(st)}", `<button id="whome">Open the dashboard</button>`, "wireWizExit('report_only');")
-	if strings.Contains(stop, "SETUP_KEY") || strings.Contains(stop, "location.hash") {
-		t.Error("a report-only exit leaves set-up without saving the share answer")
-	}
-	mustContain(t, "wireWizExit", slice(t, js, "function wireWizExit(ended) {", "\n}\n"),
-		"try { await api('/settings/sharing', {method: 'PUT', json: {prepare: yes}}); }\n    catch (e) {",
-		"b.disabled = false; return; }\n    store.set(SETUP_KEY, ended); location.hash = '#/home';")
-	mustContain(t, "app.js", js, "6: () => wireWizExit('done'),", "api('/settings/sharing'), api('/settings/forecast')]);",
-		"const SHARE_QUESTION = '"+SharePrepareQuestion+"';")
+	mustContain(t, "leaveSetup", slice(t, js, "function leaveSetup(how) {", "\n}\n"), "if (!store.get(SHAREASK_KEY)) store.set(SHAREASK_KEY, 'due');")
+	mustContain(t, "shareAskHTML", slice(t, js, "const shareAskHTML = () =>", "</div></div>`;"),
+		"store.get(SHAREASK_KEY) !== 'due' ? ''", "${esc(SHARE_QUESTION)}", `data-share="yes">Yes</button>`, `data-share="no">No</button>`)
+	mustContain(t, "wireShareAsk", slice(t, js, "function wireShareAsk() {", "\n}\n"),
+		"try { await api('/settings/sharing', {method: 'PUT', json: {prepare: b.dataset.share === 'yes'}}); }",
+		"return; }\n    store.set(SHAREASK_KEY, 'asked');")
+	mustContain(t, "app.js", js, "const SHARE_QUESTION = '"+SharePrepareQuestion+"';")
 	if SharePrepareQuestion != "Prepare shareable player results and remind me when they differ from the shipped profile? You review and post each report yourself." {
 		t.Error("the share question is not worded as decided")
 	}

@@ -177,12 +177,12 @@ func TestWatcherWaitsForAnIdleServiceAndAFreeDisk(t *testing.T) {
 
 func TestRunPoolVisibleNeedsTheGate(t *testing.T) {
 	r, _, sw, _ := visibleRig(t, "a-1")
-	replaceGateForTests = false
+	shutGate(t)
 	r.w.RunPoolVisible(context.Background()) // returns at once
 	if len(sw.asked) != 0 {
 		t.Fatal("asked behind a shut gate")
 	}
-	replaceGateForTests = true
+	openGate(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan struct{})
 	go func() { r.w.RunPoolVisible(ctx); close(ended) }()

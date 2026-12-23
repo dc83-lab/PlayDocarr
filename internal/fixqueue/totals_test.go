@@ -47,7 +47,7 @@ func TestKeptTotalsSums(t *testing.T) {
 	got := keptTotals(recs, journal, items)
 	want := KeptTotals{
 		PublishedCopies: KeptTotal{Count: 2, Bytes: 4_000 + 2_500},
-		HiddenUndone:    KeptTotal{Count: 2, Bytes: 3_000 + 1_500},
+		HiddenUndone:    KeptTotal{Count: 3, Bytes: 3_000 + 1_500 + 700},
 		HeldOriginals:   KeptTotal{Count: 2, Bytes: 10_000 + 6_000},
 	}
 	if got != want {

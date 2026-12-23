@@ -244,7 +244,6 @@ func TestMemberJobChecksSpaceOnMember(t *testing.T) {
 
 func TestMemberJobRefusesPartsThatDoNotBelong(t *testing.T) {
 	for name, breakIt := range map[string]func(*Job, *fakePin){
-		"side by side":        func(j *Job, _ *fakePin) { j.Replace = false },
 		"no pin":              func(j *Job, _ *fakePin) { j.Member.Pin = nil },
 		"nothing stores it":   func(j *Job, _ *fakePin) { j.BeforeClaim = nil },
 		"another film's name": func(j *Job, _ *fakePin) { j.Member.PoolOriginal = poolDir + "/Other.mkv" },
@@ -264,6 +263,46 @@ func TestMemberJobRefusesPartsThatDoNotBelong(t *testing.T) {
 				t.Fatalf("names %v, guard %v", names, *guarded)
 			}
 		})
+	}
+}
+
+// A side-by-side copy that is to replace its original later is built and named on
+// the original's disk, by the pool's own folder names; a name taken anywhere in
+// the pool, on another disk too, is taken.
+func TestMemberJobSideBySide(t *testing.T) {
+	f, j := setup(t)
+	pool := filepath.Join(t.TempDir(), "Film (2020)")
+	if err := os.Mkdir(pool, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pin, _, _ := asMember(t, &j)
+	j.Replace = false
+	j.Member = &MemberJob{PoolOriginal: filepath.Join(pool, filepath.Base(j.Original)), Pin: pin}
+	want, err := SiblingPath(j.Member.PoolOriginal, j.Kind, j.Label, ".mkv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = filepath.Join(filepath.Dir(j.Original), filepath.Base(want))
+	res, err := Run(context.Background(), f, j)
+	if err != nil || res.Sibling != want || res.Replaced {
+		t.Fatalf("%v %+v, want %s", err, res, want)
+	}
+	if _, err := os.Stat(want); err != nil {
+		t.Fatal(err)
+	}
+
+	f, j2 := setup(t)
+	pin, _, _ = asMember(t, &j2)
+	j2.Replace = false
+	j2.Member = &MemberJob{PoolOriginal: filepath.Join(pool, filepath.Base(j2.Original)), Pin: pin}
+	if err := os.WriteFile(filepath.Join(pool, filepath.Base(want)), nil, 0o644); err != nil { // on another disk
+		t.Fatal(err)
+	}
+	if _, err := Run(context.Background(), f, j2); !errors.Is(err, ErrTaken) {
+		t.Fatalf("got %v", err)
+	}
+	if names := libraryNames(t, j2); len(names) != 1 {
+		t.Fatalf("names %v", names)
 	}
 }
 

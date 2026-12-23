@@ -531,7 +531,7 @@ func lossText(items []plans.Item) (text string, complete bool) {
 	if subtitles {
 		// What each loses differs (subtitle styling or picture data): each
 		// line says it.
-		fmt.Fprintf(&sb, "What these fixes lose (%d, %s in all), as each line says; the original stays, unchanged:\n",
+		fmt.Fprintf(&sb, "What these fixes lose (%d, %s in all), as each line says. An SRT file leaves its film unchanged:\n",
 			len(items), notify.SizeText(total))
 	} else {
 		fmt.Fprintf(&sb, "What the lossy fixes lose (%d, %s in all). Each loses picture data the device cannot show:\n",

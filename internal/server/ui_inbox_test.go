@@ -17,7 +17,7 @@ func TestUIHomeInbox(t *testing.T) {
 	js := get(t, s.URL, "/app.js")
 	over := slice(t, js, "screens.home = async v => {", "\n};\n")
 	for _, want := range []string{
-		"INMSG = null; INBOX = await inboxData();", "h += `<div id=\"inbox\"></div>`;", "v.innerHTML = h;\n  drawInbox();",
+		"INMSG = null; INBOX = await inboxData();", "v.innerHTML = h;\n  drawInbox();",
 	} {
 		if !strings.Contains(over, want) {
 			t.Errorf("Home does not contain %q", want)

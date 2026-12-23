@@ -59,7 +59,7 @@ func mcpTools() []mcpTool {
 			Description: "Read-only. The service's version and mode (report-only or keep-both), whether the work window is open " +
 				"and when it opens next, the decisions waiting for the owner, the state of the fix, analysis and forecast " +
 				"workers, how many copies wait for seeding to end before they replace their originals and how many such " +
-				"waits ended in the last 7 days (counts only; both 0 in this version), and this token's name, role, " +
+				"waits ended in the last 7 days (counts only), and this token's name, role, " +
 				"libraries and the two switches the owner set for agents."},
 		{Name: "list_devices", Title: "List devices", ReadOnly: true,
 			Description: "Read-only. The devices the owner named, each with its profile, whether that profile is verified, " +
@@ -116,7 +116,8 @@ func mcpTools() []mcpTool {
 		{Name: "approve_lossy", Title: "Approve a plan's lossy items", PathArg: "plan_id", Destructive: true,
 			Description: "Approve the lossy items of one plan revision, bound to its plan_hash. Works only while the owner's " +
 				"switch \"an AI agent may approve lossy fixes\" is on, and never for an untested plan; otherwise the owner " +
-				"approves them. The original file is kept; a changed plan needs a fresh approval.",
+				"approves them. The original file stays beside the copy, or, in a library where the owner chose to replace " +
+				"originals, is held for undo and may be deleted later; a changed plan needs a fresh approval.",
 			Properties: map[string]any{
 				"plan_id":   mcpID("The plan id."),
 				"plan_hash": map[string]any{"type": "string", "minLength": 1, "description": "The plan_hash of the revision being approved."},
@@ -129,7 +130,8 @@ func mcpTools() []mcpTool {
 			Properties: map[string]any{"plan_id": mcpID("The plan id.")},
 			Required:   []string{"plan_id"}},
 		{Name: "undo_fix", Title: "Undo one fix", PathArg: "fix_id",
-			Description: "Undo one fix: its copy is hidden and the original is left untouched; for a subtitle file written " +
+			Description: "Undo one fix: its copy is hidden, and the original stays or, where the copy had taken its place, gets its " +
+				"name back (only while it is still held); for a subtitle file written " +
 				"beside its film (remedy srt_sidecar) the subtitle file is removed from the library and the film is untouched. " +
 				"Works only while the owner's " +
 				"switch \"an AI agent may undo one fix at a time\" is on, at most one per plan and one per 24 hours; there is no " +

@@ -40,7 +40,7 @@ func TestUILibrariesOneControlPerState(t *testing.T) {
 	// Disabled presets in plain words, without .dpd jargon.
 	mustContain(t, "app.js", js,
 		"'replace gate not passed': 'not offered yet (it waits for an acceptance test)'",
-		"replace_keep_seeding: 'Replace the original, keeping it while it is seeded'",
+		"replace_keep_seeding: 'Replace every film at once; seeding continues from the hidden original'",
 		"side_by_side: 'Keep both — add the fixed copy next to the original'",
 		"retention_days: 'Undone and left-over copies are deleted after'")
 	if presets := slice(t, js, "const PRESET = {", "};"); strings.Contains(presets, ".dpd") {
@@ -54,9 +54,15 @@ func TestUILibrariesOneControlPerState(t *testing.T) {
 	}
 	guide := strings.Join(strings.Fields(string(b)), " ")
 	for _, w := range []string{"Undone and left-over copies are deleted after", "Preset in force", "*Report only*",
-		"not offered yet (it waits for an acceptance test)"} {
+		"the filesystem refused the trial swap"} {
 		if !strings.Contains(guide, w) {
 			t.Errorf("docs/user-guide.md does not say %q", w)
+		}
+	}
+	// Replace is offered since 1.1: the shut gate's words are the page's alone.
+	for _, w := range []string{"not offered yet", "Coming in a later version", "not offered in this version"} {
+		if strings.Contains(guide, w) {
+			t.Errorf("docs/user-guide.md still says %q", w)
 		}
 	}
 }

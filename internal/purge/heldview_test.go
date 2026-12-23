@@ -65,6 +65,7 @@ func whyOf(v *HeldView, rule string) string {
 // Every rule is answered although the first one already holds the original,
 // and State and Reason stay the first one's.
 func TestHeldViewReportsEveryRule(t *testing.T) {
+	purgeOff(t)
 	s, _ := replaceScene(t) // kinds not confirmed, copy not seen
 	at := t0.Add(2 * day)
 	s.in.Now = t0.Add(time.Hour)
@@ -119,6 +120,7 @@ func TestHeldViewActionsFollowTheMissingEvidence(t *testing.T) {
 		"time":                {func(s *scene) { s.in.Now = t0.Add(day) }, []string{RuleTime}, []string{ActWait}},
 		"retention not known": {func(s *scene) { s.in.RetentionDays = nil }, []string{RuleTime}, []string{ActWait}},
 		"kinds":               {func(s *scene) { s.in.Fixes[0].KindsConfirmed = false }, []string{RuleKinds}, []string{ActTestKind}},
+		"an open test":        {func(s *scene) { s.in.Fixes[0].TestOpen = true }, []string{RuleKinds}, []string{ActTestKind}},
 		"own sighting":        {func(s *scene) { s.in.Fixes[0].SeenDirectPlay = false }, []string{RuleOwnSighting}, []string{ActPlayCopy}},
 		"complaint":           {func(s *scene) { s.in.Fixes[0].Complaints = []Complaint{{ID: "c1"}} }, []string{RuleComplaint}, []string{ActDismissComplaint}},
 		"linked":              {reads(HeldRead{Visible: VisibleCopy, Links: 2}), []string{RuleLinks}, []string{ActWait}},

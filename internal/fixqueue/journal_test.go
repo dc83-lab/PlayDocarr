@@ -122,7 +122,10 @@ type fakeSwapper struct {
 	mu      sync.Mutex
 	publish func(r swap.Record) (swap.Record, error) // r is the planned record, already journaled
 	resume  func(r swap.Record) (swap.Record, error)
-	undo    func(r swap.Record) (swap.Record, error) // r is the planned undo, already journaled
+	prove   func(ctx context.Context, q swap.Renumbered) error // answers a whole read; nil passes
+	proven  []swap.Renumbered                                  // the whole reads asked for
+	closed  int                                                // the proofs let go
+	undo    func(r swap.Record) (swap.Record, error)           // r is the planned undo, already journaled
 	// purge answers a purge; nil removes the name (removeOnDisk). A returned
 	// record with a state is journaled; one without is not.
 	purge func(r swap.Record) (swap.Record, error)
@@ -137,6 +140,7 @@ type fakeSwapper struct {
 	replace  func(r swap.Record) (swap.Record, error)
 	replaced []swap.Record      // every exchange asked for, as planned
 	routes   []swap.MemberRoute // of every exchange asked for on a pool's disk
+	beside   []swap.DiskFolder  // of every side-by-side publish asked for on one
 	resumed  []string
 	purged   []string // the names Purge was asked to remove, in order
 	// confirm answers ConfirmVisible; nil leaves the record as it is. asked are
@@ -285,6 +289,64 @@ func (f *fakeSwapper) PublishSibling(jobID, converted, sibling, fullHash string)
 	return got, err
 }
 
+// PublishSiblingOnDisk is PublishSibling that also keeps the folder it was given.
+func (f *fakeSwapper) PublishSiblingOnDisk(jobID, converted, sibling, fullHash string, on swap.DiskFolder) (swap.Record, error) {
+	f.mu.Lock()
+	f.beside = append(f.beside, on)
+	f.mu.Unlock()
+	return f.PublishSibling(jobID, converted, sibling, fullHash)
+}
+
+func (f *fakeSwapper) PublishWaiting(p swap.Waiting) (swap.Record, error) {
+	from := p.MadeFrom
+	was := f.publish
+	f.publish = func(r swap.Record) (swap.Record, error) {
+		r.MadeFrom = &from
+		return was(r)
+	}
+	defer func() { f.publish = was }()
+	if p.On != nil {
+		return f.PublishSiblingOnDisk(p.JobID, p.Converted, p.Sibling, p.FullHash, *p.On)
+	}
+	return f.PublishSibling(p.JobID, p.Converted, p.Sibling, p.FullHash)
+}
+
+// ProveRenumbered keeps what it was asked and answers with prove; nil passes.
+// The proof's Replace is Replace or ReplaceOnMember on the numbers of now.
+func (f *fakeSwapper) ProveRenumbered(ctx context.Context, q swap.Renumbered) (swap.Proven, error) {
+	f.mu.Lock()
+	f.proven = append(f.proven, q)
+	hook := f.prove
+	f.mu.Unlock()
+	if hook != nil {
+		if err := hook(ctx, q); err != nil {
+			return nil, err
+		}
+	}
+	return fakeProof{f, q}, nil
+}
+
+type fakeProof struct {
+	f *fakeSwapper
+	q swap.Renumbered
+}
+
+func (p fakeProof) Replace() (swap.Record, error) {
+	o, c := p.q.Original.OnDisk, p.q.Copy.OnDisk
+	o.FullHash, c.FullHash = p.q.Original.Journaled.FullHash, p.q.Copy.Journaled.FullHash
+	if p.q.Route != nil {
+		return p.f.ReplaceOnMember(p.q.JobID, p.q.Path, p.q.Converted, o, c, *p.q.Route)
+	}
+	return p.f.Replace(p.q.JobID, p.q.Path, p.q.Converted, o, c)
+}
+
+func (p fakeProof) Close() error {
+	p.f.mu.Lock()
+	defer p.f.mu.Unlock()
+	p.f.closed++
+	return nil
+}
+
 func (f *fakeSwapper) Resume(r swap.Record) (swap.Record, error) {
 	f.mu.Lock()
 	f.resumed = append(f.resumed, r.JobID)
@@ -423,6 +485,17 @@ type failingPlanSwapper struct{}
 func (failingPlanSwapper) PublishSibling(jobID, converted, sibling, _ string) (swap.Record, error) {
 	return swap.Record{JobID: jobID, Op: swap.OpKeepBoth, Path: sibling, Converted: converted, State: swap.StatePlanned},
 		errors.New("journal: disk full")
+}
+func (f failingPlanSwapper) PublishWaiting(p swap.Waiting) (swap.Record, error) {
+	return f.PublishSibling(p.JobID, p.Converted, p.Sibling, p.FullHash)
+}
+
+func (failingPlanSwapper) ProveRenumbered(context.Context, swap.Renumbered) (swap.Proven, error) {
+	return nil, errors.New("not here")
+}
+
+func (f failingPlanSwapper) PublishSiblingOnDisk(jobID, converted, sibling, hash string, _ swap.DiskFolder) (swap.Record, error) {
+	return f.PublishSibling(jobID, converted, sibling, hash)
 }
 func (failingPlanSwapper) Resume(r swap.Record) (swap.Record, error) { return r, nil }
 func (failingPlanSwapper) ResumeSettled(r swap.Record, _ func(swap.Record) error) (swap.Record, error) {

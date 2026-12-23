@@ -57,23 +57,28 @@ from any browser.
    server, nothing changed. The step shows the verdicts and what the films need, and checks
    whether the paths the media server names lie under your library folders. Only when they do not
    does it ask for a path map: `PLAYDOCARR_PATH_MAP` in the container settings (`server_path=path_here`,
-   several separated by `;`), then a restart. **Stop here — report only** ends set-up: the service
-   keeps reporting and never touches a file.
+   several separated by `;`), then a restart.
 5. **What happens to the original of a fixed film**, once per library: *Keep both* (the original
    and the checked copy side by side), or *Replace* with how long the original is kept for undo (at
    once, 3 days, 14 days or any number). Choosing replace is the consent that the original is then
-   deleted by itself; a film still seeding keeps its original until seeding ends. In this version
-   replacing says *Coming in a later version*, so keep both is the answer. *Not now* keeps a library
-   report-only.
-6. **Home.** Its set-up checklist lists what is left, each optional: allow copies (which libraries,
-   their free space, your fix hours — read on the server's clock, which *Settings → Fixing* shows
-   next to them with its zone (*Fix hours 01:00–07:00, server time now 00:41 Europe/Paris*); set
-   `TZ` in the container settings if that zone is wrong — and what the lossless consent means), notifications by
-   Telegram or a webhook, an agent token, and — right after the device — Radarr, Sonarr and
-   qBittorrent if you use them (the device step says so too; see *Radarr, Sonarr and qBittorrent*
-   below). Set-up ends by asking once, also when you stop it report-only, with *No* preselected: "Prepare shareable player results
-   and remind me when they differ from the shipped profile? You review and post each report
-   yourself." The service never sends anything either way; see *Sharing what your players did*.
+   deleted by itself, once every check passes; it counts only after you allow the test fixes. With *Replace* you also choose when films are replaced,
+   and answer whether a torrent client seeds straight from these files (below, *What happens to the
+   original*). *Not now* keeps a library report-only.
+6. **Allow the first test fixes?** The card names one film of each kind of fix that loses nothing
+   (another film can be picked), when it may start, the space it needs and what is free, and what
+   happens to the originals. The films must be read first: *Read the films* starts it, the smallest
+   film of each kind first, and the card fills in by itself. *Allow test fixes* gives the one-time
+   lossless consent and queues exactly these films; they do not wait for the fix hours, only until
+   nobody is watching. From then on replaced originals may be deleted under the rule you chose; the
+   original of a test film is never deleted before you answer how it played. *Stay with the report*
+   allows nothing. Films in a library you did not answer for are left out.
+7. **A message when a film is ready**, optional: Telegram or a webhook. Then **Home**.
+
+Radarr, Sonarr and qBittorrent are connected in *Settings*, if you use them (*Radarr, Sonarr and
+qBittorrent*, below). The fix hours are read on the server's clock, which *Settings → Fixing* shows
+with its zone (*Fix hours 01:00–07:00, server time now 00:41 Europe/Paris*); set `TZ` in the
+container settings if that zone is wrong. After set-up Home asks once whether to prepare shareable
+player results. The service never sends anything either way; see *Sharing what your players did*.
 
 ## Screens
 The bar at the top holds the mode badge (*Read-only mode*, or *Fixes on* with your fix hours), the
@@ -85,18 +90,19 @@ Library and Activity.
 
 - **Home** — the verdict for the current device (how many files play directly, play with reduced
   quality, will not play directly or are not known yet, and the space each takes); *Needs you*,
-  one card per open decision with one main button (see *Plans and decisions*); *What we found*,
-  which leads to the report and the choice: **Try on N films first (recommended)** or **Fix
-  everything without a test**, then *now* or *tonight*. The numbers are the plans the server would
-  make (asked as a dry run that saves nothing); a film not in them yet is offered *Analyse* first,
-  and when the copies would not fit above the free-space floor the first line says so and how many
-  fit. When a plan for the device is already open, the report links to it instead of offering the
-  two buttons again (*A plan for this device is open — N films. Open it →*); its films count with
-  those *already fixed, queued or in an open plan*, and films no plan holds yet can still be
-  planned with *Plan them too*. Beside it: *Check my library*, tonight's
-  capacity, the set-up checklist until it is done, and the *Agent-ready* line.
+  one card per open decision with one main button (see *Plans and decisions*); and one main card
+  with what matters now: finish set-up, the library is being checked, allow the test fixes, films
+  wait or are being fixed, a fix did not finish, or nothing left to do. The report behind it offers
+  **Try on N films first (recommended)** or **Fix everything without a test**, then *now* or
+  *tonight*. The numbers are the plans the server would make (asked as a dry run that saves
+  nothing); a film not in them yet is offered *Analyse* first, and when the copies would not fit
+  above the free-space floor the first line says so and how many fit; the others wait in the queue
+  until there is room. When a plan for the device is already open, the report links to it instead
+  of offering the two buttons again (*A plan for this device is open — N films. Open it →*); its
+  films count with those *already fixed, queued or in an open plan*, and films no plan holds yet
+  can still be planned with *Plan them too*.
 - **Library** — every file of the device's latest report, filtered by device, verdict, fix type
-  and seeding hold (shown once deleting originals is offered), searched by title or path, fifty to
+  and seeding hold (which originals stay because they may still seed), searched by title or path, fifty to
   a page. *Needs attention* leaves out files whose only finding is that the device profile does not
   know a format; they are under *Not known yet*, and the row says how to find out (play the film on
   the device once). Open a row for the reason, the
@@ -109,8 +115,8 @@ Library and Activity.
   another problem of the same file is never the alternative to advice: it is listed under *Also
   stops direct play*. Tick
   files for the batch bar: *Analyse* or *Make a plan for these N* (it opens the plan). A copy the
-  service made offers *Something was wrong* and, while replacing is not offered, says so instead of
-  *Delete original*. On a copy no plan made (the command line's direct queue) *Something was wrong*
+  service made offers *Something was wrong*, and a film kept as both links to *Delete original* on
+  **Activity → History**. On a copy no plan made (the command line's direct queue) *Something was wrong*
   holds the kind on the device its report was for, or on your only device; when the service keeps
   several devices and cannot tell which, the row says so instead.
 - **Activity** — four tabs: *Queue* (what waits and why, tonight's budget, stopping a plan),
@@ -266,13 +272,15 @@ fix and the remux to MKV (below) follow the same steps.
 3. Press *Make a plan for N films without loss* in the panel, or tick films and press *Make a plan
    for these N* in the batch bar. Either way the page proposes a test-first plan for the device
    shown on Library and opens it; without a device it says *Choose the device first* and links to
-   **Devices**. The copies are made one at a time inside the work window, while nothing plays. Each
-   appears next to its original as `<name> - direct play.mkv`.
+   **Devices**. The copies are made one at a time inside the work window, while nothing plays (a film you told to run now, or allowed on the consent card, does not wait for the window). Each
+   appears next to its original as `<name> - direct play.mkv`, or takes the film's name in a library
+   that replaces originals.
 4. The plan tests one film of each kind of fix first, unless your device already confirmed that
    kind. After your media server's next library scan, play the test copy on the device and answer
    it (*Testing one film per kind*, under Plans and decisions below): when it played right, the
    rest of its kind follows; when something was wrong, only that kind stops and you are offered to
-   undo the copy. Every original stays. The separate *Stop fixes and empty the queue* button still
+   undo the copy. Every original stays, next to its copy or, where the copy took its place, hidden
+   for undo. The separate *Stop fixes and empty the queue* button still
    stops everything: every queued fix of every plan is cancelled (kept in the list, never deleted)
    and the file being copied is dropped.
 
@@ -287,7 +295,7 @@ library check, Jellyfin is asked about it too: if it would play worse than its o
 marks it *Copy plays worse* with the reason. A new copy and its original are asked before the rest of
 the library (newest fix first, still one question every few seconds), so the mark can come minutes
 after that library check rather than after every other file. Nothing is removed because of the mark;
-the original is still there, and the mark offers *Undo this fix* (below).
+the original is still kept, and the mark offers *Undo this fix* (below).
 
 <img src="screenshots/history.png" width="720" alt="Activity, History: a copy that waits for your check, an SRT file beside a film and an added E-AC-3 track, each with its checks and an Undo button">
 
@@ -298,7 +306,8 @@ row under the button, what will happen; *Yes, undo this fix* then does it at onc
 for the work window:
 - the copy gets a hidden name in its folder (`.<copy name>.dpd-undone-<job>`), so it is out of the
   library at once;
-- the original is not touched;
+- an original next to its copy is not touched; one whose place the copy took gets its name back. Once such
+  an original was deleted, the fix cannot be undone;
 - the hidden copy stays on disk and takes its space until a retention purge (below) deletes it,
   after the library's retention days (14 by default): one you start, or, on a library where you
   agreed to the automatic purge, the service by itself at the first quiet moment after those days.
@@ -327,7 +336,7 @@ The size such a fix keeps on disk is the subtitle file's own (a few kilobytes), 
 
 <img src="screenshots/cleanup.png" width="720" alt="Settings, Cleanup: the retention purge line, the Delete the eligible copies now button, and the hidden copies with their state: one waiting until its date, one eligible now">
 
-**Deleting undone copies (retention purge).** This is the only thing the service ever deletes, and
+**Deleting undone copies (retention purge).** This is the only way the service deletes a film's file, and
 you start it — or the service starts it by itself under the same rules in two cases only: on a
 library where you agreed to it in advance (*What happens to the original*, below), and for an
 original you asked to delete (*Delete original*) that could not go at once. **Settings → Cleanup** has the *Retention purge*: one line with how many hidden copies
@@ -336,8 +345,9 @@ name with its state — *Eligible now*, *Waiting* (with the date it becomes elig
 *Never purged* or *Gone* — and the reason. *Delete the eligible copies now* opens a row naming how
 many names and how much space; *Yes, delete …* then runs. A run:
 - deletes only the hidden names of copies you undid, once the library's retention days have passed
-  (0 days: at the first quiet moment), and an original you asked to delete (*Delete original*,
-  below); never any other original, never a visible copy, never a copy still in use;
+  (0 days: at the first quiet moment); the converted file of an undone replace; an original you
+  asked to delete (*Delete original*, below); and a replaced original whose keep time is up and
+  which passes every check. Never a visible copy, never a copy still in use;
 - deletes only the names in the list you were shown; if the list changed in between, nothing is deleted
   and you are asked to look again;
 - waits while something plays on your media server: the block then says so and nothing is deleted; if
@@ -353,22 +363,35 @@ each run sends a short summary (names deleted, space freed, whether it stopped a
 **What happens to the original.** A fixed copy is a whole second file, so a fixed film takes
 **twice its space** while both are kept. You choose once per library what happens to the original:
 - **Keep both** — the original and the copy stay side by side. Nothing is ever deleted on its own;
-  you can still free the space of one film later with *Delete original*. If something starts
-  playing just then, the original waits under a hidden name and goes by itself at the next quiet
+  you can still free the space of one film later with *Delete original*. If something starts playing just
+  then, the original waits under a hidden name and goes by itself at the next quiet
   moment: your *Delete original* was the consent for it.
 - **Replace the original with the copy** — the copy takes the original's name, and the original is
   kept hidden for undo for as long as you pick: *at once*, *3 days*, *14 days* (or any number of
   days). Choosing this is your consent, given once, that the service deletes it by itself after that
   time, while nothing plays, and only once that kind of fix is confirmed on your device, the fixed
-  film itself was seen playing directly there, and nothing about the film disagrees; the page shows
-  the date you gave it. The deleting itself is not switched on yet: until it is, a replaced original
-  stays and *Cleanup* says why (*Originals held by a replace*, below). A film that is still
-  seeding keeps its original until seeding ends; then it is replaced.
+  film itself was seen playing directly there, nothing else links to the original, and nothing about
+  the film disagrees; the page shows the date you gave it. Until all of that holds the original stays,
+  and *Cleanup* says why (*Originals held by a replace*, below). Under it you choose when:
+  - *Films that are not seeding are replaced at once; a film still seeding gets a copy beside it and
+    is replaced when seeding ends* (recommended). Delete the copy or the original meanwhile, and that
+    film is not replaced.
+  - *Replace every film at once; seeding continues from the hidden original.*
 
-**In this version only *keep both* can be chosen**: replacing originals stays off until it has been
-proven safe on real filesystems and real setups, so the replace choice and *Delete original* show
-"not offered in this version". The choice lives in Settings → Libraries; from a terminal,
-`playdocarr settings originals` shows it and `playdocarr settings originals set` changes it.
+  When you pick *Replace*, the page counts how many films that may need a fix are not seeding, how
+  many still seed (or have another link), and how many it could not tell. A film that is not seeding
+  takes twice its space only while its original is held; one that seeds, until seeding ends and its
+  original is deleted, whichever way you choose. From a terminal: `playdocarr settings originals seeding --root PATH`.
+
+**Replacing is off until you choose it.** Every library starts as *report only*. Before *Replace* can be
+saved, answer *Does a torrent client seed straight from these files?*: with *Yes* the original must stay, so
+only *Keep both* or *Report only* is possible. The library's filesystem must also pass the trial swap
+(*Check again* repeats it). On a mergerfs pool turn on *Replace through the pool's disk* first;
+without it *Replace* is not accepted, and if you turn it off later, new copies go next to the original. Three fixes never replace: the remux to MKV, the added audio
+track and the SRT file always stay beside the original. Replacing is new, so start with one library.
+
+The choice lives in Settings → Libraries; from a terminal, `playdocarr settings originals` shows it and
+`playdocarr settings originals set` changes it.
 
 Automatic deletion keeps every rule of a purge you start: it waits while something plays, checks each
 file is still the one it recorded right before deleting it, deletes at most 20 names a run, never
@@ -376,10 +399,9 @@ touches a film still seeding, and stops at the first file that does not match. T
 **Home** under *Needs you* (*The automatic purge stopped at a file it did not expect*) and no
 automatic purge runs, on any library, until you have looked at the file and dismissed it. An AI agent can never turn it on or start it.
 
-**Originals held by a replace.** Once replacing is offered, the originals it keeps hidden have their
-own group in **Settings → Cleanup**, under the hidden copies. The line at its top says that the
-automatic purge of held originals is off in this version: the service deletes none of them, and no
-button there does. For each film the group shows why the original is kept, what else is missing, and
+**Originals held by a replace.** The originals a replace keeps hidden have their own group in
+**Settings → Cleanup**, under the hidden copies. One that passes every check is deleted at the next quiet
+moment, or by a purge you start. For each film the group shows why the original is kept, what else is missing, and
 what you can do about it:
 - *Test this kind of fix on its device*: the kind is not confirmed there yet.
 - *Play the film on its device*: this fixed film has not been seen playing directly since it took the
@@ -391,8 +413,8 @@ what you can do about it:
   service does not decide this one.
 - *Nothing to do now*: what is missing comes by itself, such as the keep time or the end of seeding.
 
-An original with none of these only waits for the purge to be switched on; or a question about this film
-or this kind of fix is still unanswered (answer it on Home under *Needs you*); or it is kept for good:
+An original with none of these passes every check and waits for the next purge; or a question about this
+film or this kind of fix is still unanswered (answer it on Home under *Needs you*); or it is kept for good:
 the fixed film was replaced or removed before it was ever seen playing, and the service never deletes
 that original. The reason beside it says which.
 
@@ -411,8 +433,9 @@ then takes the original's name and the original is deleted at the next quiet mom
 offered while the film is seeding, while the copy is not verified, while its test on your TV is
 unanswered or failed, or while you reported "something was wrong" for that kind of fix — the list
 says which. It is also held when the original is no longer the very file recorded when the copy was
-verified: it changed, or the library was moved or mounted anew. A copy verified before this version
-has no such record and is held too; to delete its original, undo that copy and fix the film again.
+verified: it changed, or the library was moved or mounted anew. It is not available on a mergerfs pool,
+which cannot swap two files itself. A copy verified by an old version may have
+no such record and is held too; to delete its original, undo that copy and fix the film again.
 From a terminal: `playdocarr originals` lists them with the token each needs;
 `playdocarr originals delete FIX_ID --token TOKEN` or `playdocarr originals delete --all --list TOKEN`. AI agents
 never get this action.
@@ -459,17 +482,18 @@ Emby or Plex: their grouping rules have not been measured yet.
 ### HDR10+ to HDR10
 Some players refuse HDR10+ but play HDR10, so the media server converts every HDR10+ film for them.
 HDR10+ is HDR10 plus scene-by-scene hints for the TV's tone mapping. This fix writes a copy without
-those hints, next to the original, and steps 1–4 above apply to it unchanged.
+those hints, next to the original or, in a library that replaces originals, in its place, and steps 1–4
+above apply to it unchanged.
 
 What it does: every picture bit stays as it was, and so do the sound, subtitles, chapters and the
 HDR10 static metadata (mastering display and content light level). Only the HDR10+ dynamic metadata
 is dropped. The copy is checked like any other, and also for an equal picture, no HDR10+ message
 left and the same colour description and static metadata.
 
-What it does not do: it does not touch the original, change the picture, re-encode, or help a player
+What it does not do: it does not change the original's data or the picture, re-encode, or help a player
 that refuses HDR10 too, a Dolby Vision file, or a file that is not Matroska, has a variable frame
 rate or more than one video track. On a TV that does play HDR10+, the copy loses the scene-by-scene
-hints; the original stays there for it.
+hints; with *Keep both* the original stays there for it.
 
 The report offers it as *Lossless fix* on a player whose profile refuses HDR10+ and not HDR10. File
 analysis then confirms the file really carries HDR10+ before it can be fixed. The fix is on by
@@ -850,8 +874,8 @@ failed. Messages carry titles only unless you tick *Include file paths*, and nev
 token. Tick which events you want; *Send a test* checks a channel at once, and each channel shows
 when it last delivered and its last failure.
 
-*Seeding* (ticked by default) matters only once a library may replace originals after seeding
-(not offered in this version, so nothing is sent yet). The news is batched: at most one message an
+*Seeding* (ticked by default) matters only in a library that replaces originals film by film. The news is
+batched: at most one message an
 hour, usually held while fixes run, so a night of fixes mostly gives one message, not one per
 film (news older than a day goes out anyway, and a restart may repeat the last message). It tells which copies started waiting for seeding to end, whose seeding ended (the copy
 replaced its original, or will when nothing plays) and which no longer wait, with where the copy and
@@ -959,17 +983,17 @@ Fixes obey both. File analysis does not wait for the window.
 - *Consent* — tick *Lossless fixes may run without asking me each time* once, and lossless fixes
   will not ask per file. The page records when you gave it; untick to withdraw it. Lossy fixes
   always ask. *An AI agent may approve lossy fixes* is off by default; *An AI agent may undo one
-  fix at a time* is on by default (an undo leaves the original untouched, so a wrong one costs a
+  fix at a time* is on by default (an undo never loses the original, so a wrong one costs a
   re-run). Both are in Settings → Agents & access; no agent tool can read or change any setting.
 
 **Libraries** (Settings → Libraries) has one block per library folder. One control says what the
 library does: *What happens to the original of a fixed film* — *Report only* (the default: find
 and explain, change nothing), *Keep both* (the fixed copy is added next to the original, also
-called *side by side*) or *Replace the original with the copy*, which is off in this version and
-says it comes later. This choice has its own *Save this choice* button and sets the library's
+called *side by side*) or *Replace the original with the copy*. This choice has its own *Save this choice*
+button and sets the library's
 preset; with *Show advanced* on, the block shows the *Preset in force*, read-only, with each
-preset that cannot act and why (the replace presets: *not offered yet (it waits for an
-acceptance test)*). Saving the rest of the block never changes
+preset that cannot act and why (a replace preset, for example, where the filesystem refused the trial
+swap). Saving the rest of the block never changes
 the choice, and saving the choice never changes the rest. Its own line, *Undone and left-over
 copies are deleted after* N days (default 14; 0 = no wait), is how long an undone copy stays
 before a purge may delete it — one you start in Settings → Cleanup, or by itself where you
@@ -979,18 +1003,23 @@ track* above); it covers every film in the library, so no plan asks again for ea
 it), it is saved with the block's *Save this library*, and while that fix is off on the server it is
 shown greyed out with the reason. From a terminal: `playdocarr settings placement set --root ID
 --add-audio-tracks on`. *Replace through the pool's disk* shows only for a library on a mergerfs
-pool; it changes nothing while replacing is not offered, and the list beside it says what to know
-before you turn it on (`--member-disk-replace on` from a terminal). Also per library: the
+pool: with it on, a library that replaces originals does it on the disk that holds the film. The list
+beside it says what to know before you turn it on (`--member-disk-replace on` from a terminal). Also per library: the
 free space that must remain and the name suffix of a side-by-side copy (default `direct play`);
-under *For replacing originals* (not offered in this version): whether a torrent client seeds
-straight from these files, and keep a replaced original while anything else links it.
+under *For replacing originals*: keep a replaced original while anything else links it (the automatic
+deletion always waits for that, whatever this says).
 
-**While a film is still seeding, its original is never touched.** A torrent shares exact bytes, so
-a changed file could not be seeded. A fix made during seeding is a copy next to the original: you
-can watch the fixed copy at once, and the film takes **twice its space** until seeding ends. On a
-library that replaces originals the copy is then swapped in automatically (after two library checks
-in a row see the film no longer shared) and the space is freed when your keep time is up; like the
-other replace presets this stays off until replacing is proven safe. While copies wait, Home lists
+**While a film is still seeding, its original's data is never changed or deleted.** A torrent shares exact
+bytes, so a changed file could not be seeded. A fix made during seeding is a copy next to the original: you
+can watch the fixed copy at once, and the film takes **twice its space** until seeding ends. In a
+library that replaces originals film by film the copy is then swapped in automatically (after two checks
+in a row, at least an hour apart, find the film no longer seeding), and the space is freed once your keep
+time is up and every check passes. After a server restart the service may first read both files whole, to be
+sure they are the same ones; that can take several minutes and stops while something plays. Seeding has
+ended when the torrent is stopped or removed in qBittorrent; the service can ask that only with qBittorrent
+connected and for a film that Radarr or Sonarr imported. Without them it goes by the file alone: the copy
+waits until your download folder no longer holds the same file, even if the torrent was stopped long ago. If you chose to replace every film at once, the original moves to its hidden name straight
+away and goes on seeding from there. While copies wait, Home lists
 them and the *Seeding* notification tells you in batches, at most one message an hour (see
 *Notifications*).
 
@@ -1008,7 +1037,7 @@ again. Only the owner changes them.
   by default): after a fix, a later replace or an undo, Radarr or Sonarr is asked to rescan that one
   film or series and is read again; if it took the new copy as its file or lost the file, the fix
   shows a warning (and a notification) for you to decide — nothing is done about it by itself.
-  Once a copy has taken its original's place (not offered in this version) or that was undone, the
+  Once a copy has taken its original's place, or that was undone, the
   same warning also says when Radarr or Sonarr still describes the old file, with its value beside
   the file's (*dynamic range HDR10Plus there, HDR10 in the file*): open the film or series there and
   use *Refresh & Scan*, or it keeps showing the old file's streams. When only the streams are old
@@ -1039,17 +1068,21 @@ The same settings from a terminal: `playdocarr settings` shows them all;
 - Radarr and Sonarr, when connected, are only ever asked to rescan one film or series after a fix
   or an undo (and only while that switch is on); qBittorrent is only read.
 - File analysis only reads files, and only while nothing is playing; starting playback stops it.
-- No file of your library is ever changed or deleted. A fix adds a new copy next to the original,
-  and only after your one-time lossless consent, only in a library you set to *Keep both*, only
-  inside the work window while nothing plays. A lossy fix (a Dolby Vision file with a full
+- No film's data is ever changed. A fix makes a new copy, only after your one-time lossless consent, only in
+  a library you set to *Keep both* or *Replace*, only while nothing plays, and inside the work window
+  unless you allowed that film as a test or told its plan to run now. With *Keep
+  both* the original stays next to the copy; with *Replace* the copy takes its name and the original is
+  hidden beside it. A lossy fix (a Dolby Vision file with a full
   enhancement layer: the copy keeps the base HDR10 picture bit for bit and drops the layer) runs
   only for a film you approve on its plan, each with its own yes (`playdocarr fix --source ID
   --approve-lossy` from the command line); an AI agent can approve one only if you allow it in
-  Settings → Agents & access. The original stays next to the copy.
-- An original is deleted only when you ask for it (*Delete original*) or, on a library where you
-  chose *replace*, when the keep time you picked is up — neither is offered in this version.
-- An undo touches only the service's own copy: it hides the copy under a hidden name, where it
-  stays until a retention purge deletes it after the library's retention days. The original stays as it is.
+  Settings → Agents & access.
+- An original is deleted only when you ask for it (*Delete original*) or, in a library where you
+  chose *Replace*, when the keep time you picked is up and every check passes (*Originals held by a
+  replace*, above). An AI agent can do neither.
+- An undo hides the service's own copy under a hidden name, where it stays until a retention purge
+  deletes it after the library's retention days. An original next to it stays as it is; one the copy had
+  replaced gets its name back.
 - The copy appears under its final name only after it was verified against the original
   (frames, duration, timestamps, tracks, Dolby Vision profile, decoded sample pictures). Until
   then it is a hidden `.dpd-partial` file; a stopped or failed fix removes it.

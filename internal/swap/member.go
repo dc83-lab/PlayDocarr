@@ -337,13 +337,11 @@ func (s *Swapper) syncDir(dir string) error { return s.named(syncDir(s.dirAt(dir
 // its token and full SHA-256 (without them the pool's view of the copy could
 // never be confirmed), and memberCheck must pass right before the exchange; a
 // pool that does not serve both names from this disk alone ends the job
-// refused, with nothing renamed. An exchange that follows a side-by-side
-// publish is not done here.
+// refused, with nothing renamed. The exchange may follow a side-by-side publish
+// (LaterReplaceJob): converted is then the copy's own name on the disk, and the
+// caller has tied that copy to the published one.
 func (s *Swapper) ReplaceOnMember(jobID, path, converted string, original, verified fsops.Identity, route MemberRoute) (Record, error) {
-	switch {
-	case PublicationJob(jobID) != jobID:
-		return Record{}, errors.New("swap: a replace after a side-by-side publish does not run on a pool's disk")
-	case verified.Token == "" || verified.FullHash == "":
+	if verified.Token == "" || verified.FullHash == "" {
 		return Record{}, errors.New("swap: the copy has no provenance token or full SHA-256, so the pool's view of it could not be confirmed")
 	}
 	return s.replace(jobID, path, converted, original, verified, route.place())

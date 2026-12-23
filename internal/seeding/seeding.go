@@ -234,6 +234,17 @@ func WithLinks(a Answer, links int) Answer {
 	return b
 }
 
+// Decide completes pre as WithLinks does and says what the placement rules read
+// (placement.Seeding.Quiet): with no connector asked (the zero Answer) that is
+// the zero Seeding, and the link count alone decides.
+func Decide(pre Answer, links int) (Answer, placement.Seeding) {
+	a := WithLinks(pre, links)
+	if pre.State == "" {
+		return a, placement.Seeding{}
+	}
+	return a, a.Fact()
+}
+
 // LinksOnly is the answer without connectors: the link count alone.
 func LinksOnly(links int) Answer { return byLinks(links) }
 

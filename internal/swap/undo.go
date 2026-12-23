@@ -61,6 +61,10 @@ const maxNameBytes = 255
 // SHA-256 as the caller read it after its verification (fix.Run), journaled
 // as NewFile.FullHash and kept through that re-read; "" journals none.
 func (s *Swapper) PublishSibling(jobID, converted, sibling, fullHash string) (Record, error) {
+	return s.publishSibling(jobID, converted, sibling, fullHash, nil)
+}
+
+func (s *Swapper) publishSibling(jobID, converted, sibling, fullHash string, from *fsops.Identity) (Record, error) {
 	if filepath.Dir(converted) != filepath.Dir(sibling) {
 		return Record{}, fmt.Errorf("swap: sibling must be in the same directory")
 	}
@@ -69,7 +73,7 @@ func (s *Swapper) PublishSibling(jobID, converted, sibling, fullHash string) (Re
 		return Record{}, fmt.Errorf("swap: converted file: %w", err)
 	}
 	newID.FullHash = fullHash
-	r := Record{JobID: jobID, Op: OpKeepBoth, Path: sibling, Converted: converted, NewFile: newID}
+	r := Record{JobID: jobID, Op: OpKeepBoth, Path: sibling, Converted: converted, NewFile: newID, MadeFrom: from}
 	if err := s.save(&r, StatePlanned, ""); err != nil {
 		return r, err
 	}
@@ -102,7 +106,7 @@ func (s *Swapper) advanceKeepBoth(r Record) (Record, error) {
 			return r, fmt.Errorf("swap: publishing the sibling: %w", err)
 		}
 		if !leftover {
-			return r, s.save(&r, StateDone, "")
+			return r, s.save(&r, StateDone, s.adoptPoolIdentity(&r, r.Path, r.NewFile))
 		}
 		if err := s.adoptLinkedIdentity(&r); err != nil {
 			return r, err
@@ -406,8 +410,10 @@ func (s *Swapper) UndoKeepBoth(undoID string, done Record, source string) (Recor
 	r := Record{
 		JobID: undoID, Op: OpUndoKeepBoth, Undoes: done.JobID,
 		Path: done.Path, Quarantine: UndoneName(done.Path, done.JobID), NewFile: done.NewFile,
-		Converted: done.Converted, Source: source,
+		Converted: done.Converted, Source: source, Via: done.Via,
 	}
+	s, leave := s.enterVia(r)
+	defer leave()
 	if err := s.save(&r, StatePlanned, ""); err != nil {
 		return r, err
 	}
@@ -425,6 +431,10 @@ func (s *Swapper) advanceUndoKeepBoth(r Record) (Record, error) {
 	case errors.Is(errSib, fs.ErrNotExist) && errHid == nil && atHid.Same(r.NewFile):
 		// Hidden; only the final journal write was lost.
 		return r, s.save(&r, StateDone, "recovered from disk")
+
+	case s.via != nil && errors.Is(errSib, fs.ErrNotExist) && errHid == nil && numberedByPath(atHid, r.NewFile):
+		// The same, on a pool that gave the hidden name a number of its own.
+		return r, s.save(&r, StateDone, "recovered from disk; "+s.adoptPoolIdentity(&r, r.Quarantine, r.NewFile))
 
 	case errSib == nil && atSib.Same(r.NewFile):
 		return s.hideSibling(r, r.NewFile, nil)
@@ -498,6 +508,9 @@ func (s *Swapper) hideSibling(r Record, want fsops.Identity, notes []RebindNote)
 		note := ""
 		if len(notes) > 0 {
 			note = renumbered(notes[0])
+		}
+		if n := s.adoptPoolIdentity(&r, r.Quarantine, want); n != "" {
+			note = strings.TrimPrefix(note+"; "+n, "; ")
 		}
 		s.auditOutcome(&r, notes, "moved to "+r.Quarantine)
 		return r, s.save(&r, StateDone, note)
@@ -802,13 +815,26 @@ func (s *Swapper) hide(from, to string, want fsops.Identity) error {
 	if s.Hooks.BeforeMove != nil {
 		s.Hooks.BeforeMove()
 	}
+	read := s.identifyName
+	if s.via != nil {
+		// The move is made on the pool's disk, so the file is told by what that
+		// disk says of it before and after: the pool may number it by its name.
+		at, err := s.identifyVia(from)
+		if err != nil {
+			return fmt.Errorf("reading %s on its disk: %w", from, err)
+		}
+		if !sameFileOnDisk(at, want) {
+			return fmt.Errorf("%w: the pool's disk holds another file as %s; nothing was moved", ErrConflict, from)
+		}
+		want, read = at, s.identifyVia
+	}
 	if err := s.move(from, to); err != nil {
 		return err
 	}
 	if s.Hooks.AfterMove != nil {
 		s.Hooks.AfterMove()
 	}
-	moved, err := s.identifyName(to)
+	moved, err := read(to)
 	if err == nil && moved.Same(want) {
 		return nil
 	}

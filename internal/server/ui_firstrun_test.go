@@ -109,7 +109,7 @@ func TestFirstRunThroughTheServer(t *testing.T) {
 	_, ov := sreq(t, "GET", u+"/settings/originals", ck, "", "")
 	libs := ov["libraries"].([]any)
 	lib := libs[0].(map[string]any)
-	if len(libs) != 1 || sub(lib, "originals")["choice"] != "report_only" || lib["preset"] != "report_only" || ov["replace_enabled"] != false {
+	if len(libs) != 1 || sub(lib, "originals")["choice"] != "report_only" || lib["preset"] != "report_only" || ov["replace_enabled"] != true {
 		t.Fatalf("originals before the question: %v", ov)
 	}
 
@@ -124,15 +124,16 @@ func TestFirstRunThroughTheServer(t *testing.T) {
 		t.Fatalf("reports after a new visit: %v", m)
 	}
 
-	// 5) The originals question: replace is not offered in this version; keep both is the answer.
+	// 5) The originals question. Replace first needs to know whether a torrent client seeds straight
+	// from these files (shared_path); keep both is the answer here.
 	id := lib["id"].(string)
-	if resp, m := sreq(t, "PUT", u+"/settings/originals/"+id, ck, csrf, `{"choice":"replace","keep_original_days":0}`); resp.StatusCode != 409 || m["error"] != "replace_gate_closed" {
-		t.Fatalf("replace while the gate is shut: %d %v", resp.StatusCode, m)
+	if resp, m := sreq(t, "PUT", u+"/settings/originals/"+id, ck, csrf, `{"choice":"replace","keep_original_days":0}`); resp.StatusCode != 400 || fieldsOf(m)[0] != "shared_path" {
+		t.Fatalf("replace before the torrent question: %d %v", resp.StatusCode, m)
 	}
 	if resp, m := sreq(t, "PUT", u+"/settings/originals/"+id, ck, csrf, `{"choice":"keep_both"}`); resp.StatusCode != 200 || sub(m, "originals")["choice"] != "keep_both" {
 		t.Fatalf("keep both: %d %v", resp.StatusCode, m)
 	}
-	// 6) Home's checklist reads the answer from the placement settings: this library now keeps copies.
+	// 6) Home reads the answer from the placement settings: this library now keeps copies.
 	_, pl := sreq(t, "GET", u+"/settings/placement", ck, "", "")
 	if p := sub(pl["libraries"].([]any)[0].(map[string]any), "settings")["preset"]; p != "side_by_side" {
 		t.Fatalf("preset after keep both: %v", p)
@@ -146,51 +147,43 @@ func TestUIFirstRunWizard(t *testing.T) {
 	defer s.Close()
 	js := get(t, s.URL, "/app.js")
 	mustContain(t, "app.js", js,
-		"const WSTEPS = ['Your account', 'Media server', 'Your device', 'Forecast', 'What we found', 'Originals', 'All set'];",
+		"const WSTEPS = ['Your account', 'Media server', 'Your device', 'Forecast', 'What we found', 'Originals', 'Test fixes', 'Tell me when it is ready'];",
 		// Only the owner's very first visit, with no media server and set-up never put off, starts here.
 		"const firstRunDue = ms => !!S.settings && S.me.role === 'owner' && ms.source === 'none' && ms.editable !== false && !store.get(SETUP_KEY);",
 		"if (firstRunDue(ms)) { history.replaceState(history.state, '', '#/setup'); return route(); }",
-		// Home keeps "Continue set-up" until the wizard's steps are behind the owner (decided before the
-		// card may hide), the optional rows after it until done or hidden.
-		"const steps = setupSteps(c, rep), wizard = wizardDone(c, rep);\n  if (steps.every(s => s[0])) return '';\n  if (wizard && steps.every(s => s[0] || s[4]) && store.get(SETUPLIST_KEY) === 'hidden') return '';",
-		"const resume = S.me.role === 'owner' && !wizard ? `<div class=\"small\"><a href=\"#/setup\">Continue set-up →</a></div>` : '';",
-		"store.set(SETUPLIST_KEY, 'hidden'); route();",
-		"'Originals choice'", "'Radarr, Sonarr, qBittorrent'",
-		"The lossless consent means: a fix may make a verified copy",
 	)
 	page := slice(t, js, "screens.setup = async v => {", "\n};\n")
 	mustContain(t, "screens.setup", page,
 		// Resumes at the first step not done; a later step cannot be opened early.
-		"first = st.done.findIndex(x => !x), open = first < 0 ? 6 : first;", "if (at > 0 && at < 6)",
+		"first = st.done.findIndex(x => !x), open = first < 0 ? WASK : first;", "if (at > 0 && at < 6)",
 		"Math.max(0, Math.min(Math.floor(+q.get('s')) || 0, open))",
 		// Someone else sees the steps and why they cannot act.
 		"if (S.me.role !== 'owner') {", "${settingsOff()} Setting up is the owner's",
 		// Putting it off leaves the server report-only; Home stops sending the owner here.
-		"if (!store.get(SETUP_KEY)) store.set(SETUP_KEY, 'later'); location.hash = '#/home';",
+		"leaveSetup(store.get(SETUP_KEY) || 'later')",
 	)
 	state := slice(t, js, "async function wizardState() {", "\n}\n")
 	mustContain(t, "wizardState", state,
-		"const done = [true, ms.source !== 'none', deviceStepDone(), forecastDone, !!rep, !!libs && libs.every(l => (l.originals || {}).choice !== 'report_only'), false];",
+		"const done = [true, ms.source !== 'none', deviceStepDone(), forecastDone, !!rep, !!libs && libs.some(libAnswered), !!(first || {}).allowed, false];",
 		"api('/settings/originals')", "api('/filesystem-probes')", "rep = await latestReport();")
 	mustContain(t, "app.js", js,
-		// 1) the same "Test and save" as Settings; on success the next step.
-		"1: v => wireServer(() => screens.setup(v), () => wizardNext()),",
+		// 1) the same "Test and save" as Settings; a good save stays and shows what it reached.
+		"1: v => wireServer(() => screens.setup(v), r => { WIZCONN = r.connected_to || ''; wizardAt(1); }),",
 		"const r = await api('/settings/media-server', {method: 'PUT', json: {kind: ($('#mkind') || {}).value, url: $('#murl').value, api_key: $('#mkey').value}});",
 		"wireServer(() => screens.settings(v));",
 		// 2) a player seen, or the catalogue; posted as a named device.
 		"try { await api('/devices', {method: 'POST', json}); S.report = null; await loadDevices(); wizardNext(); }",
 		"if (sel && sel.value) json.player_ids = [sel.value];",
-		// 4) here is what we found; stop here report-only; the path map only when paths do not match.
-		// The check stays on step 4, so the report, the path check and "Stop here" are read first.
-		"4: wireWizReport,", "nx.onclick = () => { location.hash = '#/setup?s=5'; };",
-		"try { await newReport(); wizardAt(4); }", "const wizardAt = n => { const h = '#/setup?s=' + n;", "Stop here — report only",
-		"function wireWizReport(v, st) {", "  wireWizStop(st);\n}",
+		// 4) here is what we found; the path map only when paths do not match.
+		// The check stays on step 4, so the report and the path check are read first.
+		"4: wireWizReport,", `id="wnext" href="#/setup?s=5">Continue →</a>`,
+		"try { await newReport(); wizardAt(4); }", "const wizardAt = n => { const h = '#/setup?s=' + n;",
 		"find(x => x.env === 'PLAYDOCARR_PATH_MAP')", // Only paths are compared: the line does not claim the files are there.
 		"if (!out.length) return `<div class=\"card small ok\">✓ Every file the media server names lies under your library folders. Whether each file is really there is checked when it is analysed",
 		// 5) the originals choice of Settings, moving on once saved.
-		"${st.done[5] ? '<a class=\"btn\" href=\"#/setup\">Continue →</a>' : ''}<button id=\"wstop\"",
-		"5: (v, st) => { wireOriginalsChoice(v, async () => wizardNext()); wireWizStop(st); },",
-		"originalsChoiceHTML(l, (st.o || {}).suggested_keep_days)",
+		`<button id="wstop" class="ghost">Not now — keep reporting only</button>`,
+		"5: v => { wireOriginalsChoice(v, wizOriginalSaved); wireWizStop(); },", "6: wireWizConsent,", "7: wireWizAlert,",
+		"originalsChoiceHTML(l, (st.o || {}).suggested_keep_days, {first: true})",
 		"function wireOriginalsChoice(v, after = async () => { await screens.settings(v); $('#s-libraries').scrollIntoView(); }) {",
 	)
 	// Player and app names are untrusted: the device step sets them as text only.

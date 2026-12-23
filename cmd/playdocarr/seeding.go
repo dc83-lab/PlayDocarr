@@ -14,8 +14,8 @@ import (
 const seedingUsage = `usage:
   playdocarr seeding [--json]  copies waiting for seeding to end before they replace their originals (the
                          copy plays now; the original stays until seeding ends), and the waits that
-                         ended in the last 7 days. Nothing is changed. Empty in this version: copies
-                         replace originals only once the replace acceptance test passes.`
+                         ended in the last 7 days. Nothing is changed. Only libraries that replace
+                         originals film by film have any.`
 
 // seedingCmd is `playdocarr seeding`, a client of a running server.
 func seedingCmd(args []string, w io.Writer) error {

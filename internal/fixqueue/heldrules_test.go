@@ -137,7 +137,7 @@ func TestPurgePlanReadsTheKindsOfAReplacedFix(t *testing.T) {
 	withHeldReads(t, purge.HeldRead{Visible: purge.VisibleCopy, Links: 1})
 	rec, held := r.replacedOnDisk(j, "k1", nil)
 
-	if c := heldItem(t, r.w, held); c.State != purge.Kept || !strings.HasPrefix(c.Reason, purge.KindsNotRead) {
+	if c := heldItem(t, r.w, held); c.State != purge.Waiting || c.Reason != purge.KindsNotRead {
 		t.Errorf("no kinds source: %+v", c)
 	}
 	var mu sync.Mutex
@@ -148,7 +148,7 @@ func TestPurgePlanReadsTheKindsOfAReplacedFix(t *testing.T) {
 		asked = append(asked, got.ID)
 		return false, "the fix's kind is not tested on the device"
 	}
-	if c := heldItem(t, r.w, held); c.State != purge.Kept || !strings.HasPrefix(c.Reason, "the fix's kind is not tested") {
+	if c := heldItem(t, r.w, held); c.State != purge.Waiting || !strings.HasPrefix(c.Reason, "the fix's kind is not tested") {
 		t.Errorf("not confirmed: %+v", c)
 	}
 	mu.Lock()
@@ -157,12 +157,12 @@ func TestPurgePlanReadsTheKindsOfAReplacedFix(t *testing.T) {
 	}
 	mu.Unlock()
 	r.w.cfg.KindsConfirmed = func(Record) (bool, string) { return true, "" }
-	if c := heldItem(t, r.w, held); c.State != purge.Kept || !strings.HasPrefix(c.Reason, purge.NotSeenSinceReplace) {
+	if c := heldItem(t, r.w, held); c.State != purge.Waiting || c.Reason != purge.NotSeenSinceReplace {
 		t.Errorf("confirmed, its own copy never seen: %+v", c)
 	}
 	r.w.cfg.CopySeenDirect = func([]Record) (map[string]bool, error) { return map[string]bool{rec.ID: true}, nil }
-	if c := heldItem(t, r.w, held); c.State != purge.Kept || c.Reason != purge.HeldPurgeOff {
-		t.Errorf("every rule passes, the switch keeps it: %+v", c)
+	if c := heldItem(t, r.w, held); c.State != purge.Eligible {
+		t.Errorf("every rule passes: %+v", c)
 	}
 
 	failed := r.state(rec.ID)

@@ -19,18 +19,19 @@ import (
 // derived from the trials alone, never from the filesystem's name.
 
 // replaceGateOpen: the replace acceptance test (A/A′/B on a real Linux
-// filesystem in CI) has passed. False in every release so far; while it is
-// false no replace preset can act, whatever the probe says (CONTRIBUTING.md). The
-// fix queue reads the same value (placement.ReplaceGateOpen).
+// filesystem in CI) has passed. Open since 1.1; were it shut, no replace preset
+// could act, whatever the probe says (CONTRIBUTING.md). The fix queue reads the
+// same value (placement.ReplaceGateOpen).
 const replaceGateOpen = placement.ReplaceGateOpen
 
-// gateOpenForTests opens the replace gate for this package's tests only: an
-// unexported hook no env var, flag or setting reaches. Shipped code never
-// sets it, so a release answers as replaceGateOpen says.
-var gateOpenForTests bool
+// gateShutForTests shuts the replace gate for this package's tests only, so
+// that the shut gate stays proven as a way back: an unexported hook no env var,
+// flag or setting reaches. Shipped code never sets it, so a release answers as
+// replaceGateOpen says.
+var gateShutForTests bool
 
 // replaceEnabled is the gate every replace path reads.
-func replaceEnabled() bool { return replaceGateOpen || gateOpenForTests }
+func replaceEnabled() bool { return replaceGateOpen && !gateShutForTests }
 
 // reasonGateClosed is shown for every replace preset while the gate is shut.
 const reasonGateClosed = "replace gate not passed"

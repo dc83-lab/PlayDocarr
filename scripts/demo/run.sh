@@ -74,6 +74,12 @@ curl -fsS -X PUT -H 'Content-Type: application/json' -d '{"retest":true}' \
 curl -fsS -X POST -H 'Content-Type: application/json' -d '{}' \
   "http://$PLAYDOCARR_ADDR/api/v1/reports" >/dev/null
 
+# The new-user journey, only on request: each set-up step and Home state as a view of this demo.
+if [ -n "${DEMO_VIEWS:-}" ]; then
+  "$bin/demo" -views "http://$PLAYDOCARR_ADDR" -listen "$DEMO_VIEWS" 2>"$dir/views.log" &
+  pids+=($!)
+  echo "New-user journey, step by step: http://$DEMO_VIEWS/demo/"
+fi
 echo "PlayDocarr demo: http://$PLAYDOCARR_ADDR"
 echo "  no API token needed (loopback). Logs: $dir/dpd.log, $dir/fake.log"
 echo "  Ctrl-C stops it and deletes $dir"

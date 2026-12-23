@@ -176,7 +176,7 @@ func TestCLIUndoesOneFix(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"undone: A film", "the copy A film - direct play.mkv is hidden from the library at once",
-		"until a retention purge a person starts deletes it, 30 days after the undo at the earliest (this library has no automatic purge, so nothing deletes it on its own; see playdocarr purge); the original is untouched", "journal u1: copy moved to its hidden name"} {
+		"until a retention purge a person starts deletes it, 30 days after the undo at the earliest (the automatic purge does not act on this library now, so nothing deletes it on its own; see playdocarr purge); the original is untouched", "journal u1: copy moved to its hidden name"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("missing %q in:\n%s", want, out.String())
 		}
@@ -200,8 +200,14 @@ func TestCLIUndoesOneFix(t *testing.T) {
 	if got, auto := libraryRetention([]byte(`{"libraries":[{"root":"/media","settings":{"retention_days":0}}]}`), "/media/x.mkv"); got != 0 || auto {
 		t.Fatalf("a library kept 0 days: %d %t", got, auto)
 	}
-	if got, auto := libraryRetention([]byte(`{"libraries":[{"root":"/media","settings":{"retention_days":3,"auto_purge":true}}]}`), "/media/x.mkv"); got != 3 || !auto {
+	if got, auto := libraryRetention([]byte(`{"libraries":[{"root":"/media","undone_copies_purge":true,"delete_waits":true,"settings":{"retention_days":3,"auto_purge":true}}]}`), "/media/x.mkv"); got != 3 || !auto {
 		t.Fatalf("a library with the purge consent: %d %t", got, auto)
+	}
+	if _, auto := libraryRetention([]byte(`{"libraries":[{"root":"/media","undone_copies_purge":false,"delete_waits":true,"settings":{"auto_purge":true}}]}`), "/media/x.mkv"); auto {
+		t.Fatal("a purge consent that does not act yet is told as acting")
+	}
+	if a, b, c := waitsText(false, true), waitsText(true, true), waitsText(true, false); a != "" || !strings.Contains(b, "undone copies only") || !strings.Contains(c, "nothing is deleted") {
+		t.Fatalf("%q %q %q", a, b, c)
 	}
 }
 

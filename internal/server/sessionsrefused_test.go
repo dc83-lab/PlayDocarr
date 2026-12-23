@@ -220,7 +220,7 @@ func TestUISessionsRefusedShownOnTheCardAndDevices(t *testing.T) {
 	js := get(t, s.URL, "/app.js")
 	mustContain(t, "app.js", js,
 		"ms.source !== 'none' && ms.sessions_refused ? ms.sessions_refused_help",
-		"msg.className = refused ? 'warn small' : 'ok small'",
+		"msg.className = refused ? 'banner warn small' : 'banner ok small'",
 		"'. Saved.' + (refused ? ' ' + ((r.media_server || {}).sessions_refused_help")
 	card := slice(t, js, "function serverHTML() {", "\n}\n")
 	if strings.Count(card, "sessionsRefusedNote('ms-sessions-refused')") != 1 {

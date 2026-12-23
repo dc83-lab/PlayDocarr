@@ -48,6 +48,7 @@ func onlyKept(t *testing.T, w *Worker) KeptOriginal {
 // While the gate is shut (every release so far) nothing is listed and
 // nothing is exchanged or deleted.
 func TestDeleteOriginalShutWithoutTheGate(t *testing.T) {
+	shutGate(t)
 	r, _, sw := replaceRig(t, placement.SideBySide)
 	r.start()
 	r.enqueue(r.film("A", 10))

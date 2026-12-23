@@ -100,24 +100,7 @@ func (s Space) Check() error {
 	// Compared in float64 so a huge floor cannot wrap around int64.
 	fits := func(free int64, need float64, floor int64) bool { return float64(free) >= need+float64(floor) }
 	if s.SameFS {
-		factor, why := s.Factor()
-		need := size * factor
-		if factor != s.Reserve {
-			// The learned peak is a multiple of the original alone; the
-			// setting still covers the whole job when that asks for more.
-			orig := float64(s.Original)
-			if orig <= 0 {
-				orig = size
-			}
-			need = orig * factor
-			if set := size * s.Reserve; set >= need {
-				need = set
-				why = fmt.Sprintf("reserve %s × the file, from the scratch reserve setting; past fixes of this kind on this server peaked at %s × the original",
-					factorText(s.Reserve), factorText(s.Learned))
-			} else if s.Original > 0 && s.Original < s.FileSize {
-				why = strings.Replace(why, "× the file", "× the original", 1)
-			}
-		}
+		need, why := s.sharedNeed()
 		if !fits(s.TargetFree, need, s.Floor) {
 			return &ErrNoRoom{"the library disk (scratch is on it too)", gbf(need + float64(s.Floor)), gb(s.TargetFree), why}
 		}
@@ -130,6 +113,63 @@ func (s Space) Check() error {
 		return &ErrNoRoom{"the library disk", gbf(need + float64(s.Floor)), gb(s.TargetFree), ""}
 	}
 	return nil
+}
+
+// sharedNeed is what the job needs above the floor when scratch and the
+// target are one filesystem, and the sentence that explains it.
+func (s Space) sharedNeed() (float64, string) {
+	size := float64(s.FileSize)
+	factor, why := s.Factor()
+	need := size * factor
+	if factor != s.Reserve {
+		// The learned peak is a multiple of the original alone; the
+		// setting still covers the whole job when that asks for more.
+		orig := float64(s.Original)
+		if orig <= 0 {
+			orig = size
+		}
+		need = orig * factor
+		if set := size * s.Reserve; set >= need {
+			need = set
+			why = fmt.Sprintf("reserve %s × the file, from the scratch reserve setting; past fixes of this kind on this server peaked at %s × the original",
+				factorText(s.Reserve), factorText(s.Learned))
+		} else if s.Original > 0 && s.Original < s.FileSize {
+			why = strings.Replace(why, "× the file", "× the original", 1)
+		}
+	}
+	return need, why
+}
+
+// Need is what Check asks for above the floor: on the target's filesystem and
+// on a separate scratch filesystem (0 when they are one).
+func (s Space) Need() (target, scratch int64) {
+	if s.SameFS {
+		need, _ := s.sharedNeed()
+		return int64(math.Ceil(need)), 0
+	}
+	size := float64(s.FileSize)
+	return int64(math.Ceil(size * finalShare)), int64(math.Ceil(size * intermediateShare))
+}
+
+// Disk is the filesystem that holds a path: its device number and the bytes
+// an unprivileged process may still write there.
+type Disk struct {
+	Dev  uint64
+	Free int64
+}
+
+// DiskOf reads the filesystem that holds path.
+func DiskOf(path string) (Disk, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return Disk{}, err
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return Disk{}, fmt.Errorf("fix: no device numbers on this platform")
+	}
+	free, err := FreeBytes(path)
+	return Disk{Dev: uint64(st.Dev), Free: free}, err //nolint:unconvert
 }
 
 // maxReserve bounds Reserve; work.Settings validates the same range.

@@ -35,12 +35,14 @@ type Fixer interface {
 	// queued fixes are cancelled; it returns the canary and how many.
 	Reject(id string) (fixqueue.Record, int, error)
 	Stop() (int, error)
+	// Wake makes the queue look again now: a consent it waited for was given.
+	Wake()
 	CopyName(serverPath, kind string) (string, error) // the name a fix would give the copy now
 	// LossyOriginalNote says when the original is deleted if a lossy fix of
 	// the file runs now on a library that replaces originals; "" when the
 	// original stays.
 	LossyOriginalNote(serverPath string) (string, error)
-	// Undo takes the copy of one finished side-by-side fix out of the
+	// Undo takes the copy of one finished fix out of the
 	// library; it returns the fix as stored after it and the undo's journal
 	// record.
 	Undo(id string) (fixqueue.Record, swap.Record, error)
@@ -122,8 +124,7 @@ func (s *Server) fixStatus() fixqueue.Status {
 }
 
 // writesEnabled: the fix worker runs and may write a copy next to an
-// original. Replace is disabled in every release until its acceptance test
-// passes, so a write here is always keep-both.
+// original, or in its place in a library whose owner chose replace.
 func (s *Server) writesEnabled() bool { return s.cfg.Fixes != nil && s.fixStatus().On }
 
 // fixable says which remedy file analysis allows for the file and returns
@@ -875,13 +876,13 @@ func (s *Server) rejectFix(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
-// undoFix takes the copy of one finished side-by-side fix out of the
+// undoFix takes the copy of one finished fix out of the
 // library's view at once: the copy gets a hidden name (on a root without a
 // no-replace rename, the link-only exception unlinks its visible name while a
-// hidden second name keeps the data), the original is not touched, and the
-// copy stays under a hidden name (nothing deletes it yet). It is a rename, not a conversion,
+// hidden second name keeps the data), an original it had replaced gets its
+// name back, and the copy stays under a hidden name until the retention purge. It is a rename, not a conversion,
 // so it does not wait for the work window or an idle server. One fix per
-// call: there is no undo of a whole library, and none of a replace.
+// call: there is no undo of a whole library.
 func (s *Server) undoFix(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Fixes == nil {
 		writeErr(w, 503, "fixes_unavailable", "this server runs without fixes")

@@ -39,6 +39,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dc83-lab/playdocarr/internal/placement"
 	"github.com/dc83-lab/playdocarr/internal/purge"
 	"github.com/dc83-lab/playdocarr/internal/swap"
 )
@@ -47,6 +48,34 @@ import (
 // after one was refused or failed (the journal holds why); a conflict waits
 // for a person instead.
 const AutoPurgeRetryAfter = time.Hour
+
+// PurgeConsent is what the purge may remove by itself on one library, and
+// since when that consent acts.
+type PurgeConsent struct {
+	Since         time.Time
+	UndoneCopies  bool
+	HeldOriginals bool
+}
+
+// purgeConsentOf is the consent of a library with these settings.
+func (w *Worker) purgeConsentOf(ps placement.Settings) (PurgeConsent, bool) {
+	if !ps.AutoPurge || ps.AutoPurgeSince == nil || ps.AutoPurgeSince.IsZero() {
+		return PurgeConsent{}, false
+	}
+	c := PurgeConsent{Since: *ps.AutoPurgeSince, UndoneCopies: true, HeldOriginals: true}
+	if w.cfg.PurgeConsent != nil {
+		c = w.cfg.PurgeConsent(ps)
+	}
+	return c, c.UndoneCopies || c.HeldOriginals
+}
+
+// covers: an automatic run by this consent may remove a name of this kind.
+func (c PurgeConsent) covers(k swap.PurgeKind) bool {
+	if k == swap.PurgeHeldOriginal {
+		return c.HeldOriginals
+	}
+	return k == swap.PurgeReleasedOriginal || c.UndoneCopies
+}
 
 // ConsentBy is what the journal and the audit journal say of a name an
 // automatic run removed: that no person started it, and when the consent it
@@ -112,7 +141,7 @@ func (w *Worker) autoPurgeTurn(ctx context.Context) []PurgeRun {
 	now := w.clock.Now()
 	due := map[string]bool{}
 	for root := range s.consent {
-		if len(w.autoAllowed(items, root, false)) > 0 && !now.Before(w.autoRetry[root]) {
+		if len(w.autoAllowed(items, root, s.consent[root])) > 0 && !now.Before(w.autoRetry[root]) {
 			due[root] = true
 		}
 	}
@@ -153,8 +182,8 @@ func (w *Worker) autoPurgeTurn(ctx context.Context) []PurgeRun {
 			continue
 		}
 		var consent *time.Time
-		if since, ok := s.consent[root]; ok {
-			consent = &since
+		if c, ok := s.consent[root]; ok {
+			consent = &c.Since
 		}
 		if len(runs) > 0 {
 			// Between two libraries the idle rule is asked again, and
@@ -208,7 +237,7 @@ func (w *Worker) autoPurgeRoot(ctx context.Context, s purgeSetup, root string, c
 		w.cfg.Logf("automatic purge: reading the plan: %v", err)
 		return PurgeRun{}, false
 	}
-	allowed := w.autoAllowed(items, root, consent == nil)
+	allowed := w.autoAllowed(items, root, s.consent[root])
 	if len(allowed) == 0 {
 		return PurgeRun{}, false
 	}
@@ -328,12 +357,12 @@ func fixOfJob(jobID string) (string, bool) {
 }
 
 // autoAllowed is the eligible names on root: the names an automatic run on
-// that library may act on; with releasedOnly, only the originals a person
-// asked to delete (a library without the purge consent).
-func (w *Worker) autoAllowed(items []purge.Candidate, root string, releasedOnly bool) map[string]bool {
+// that library may act on, as far as its consent goes; without one (the zero
+// value), only the originals a person asked to delete.
+func (w *Worker) autoAllowed(items []purge.Candidate, root string, consent PurgeConsent) map[string]bool {
 	out := map[string]bool{}
 	for _, c := range items {
-		if c.State != purge.Eligible || (releasedOnly && c.Kind != swap.PurgeReleasedOriginal) {
+		if c.State != purge.Eligible || !consent.covers(c.Kind) {
 			continue
 		}
 		if r, ok := rootOf(c.PoolName(), w.cfg.Roots); ok && r == root {
@@ -387,7 +416,7 @@ func (w *Worker) healDeleteOriginal(id string) (Record, bool) {
 		return rec, true
 	}
 	later, ok, err := w.cfg.Journal.Job(swap.LaterReplaceJob(rec.JobID()))
-	if err != nil || !ok {
+	if err != nil || !ok || swap.ProofPending(later) { // an unmade try, older than the request
 		return rec, false
 	}
 	switch later.State {

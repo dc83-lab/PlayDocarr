@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -35,13 +36,13 @@ func (fakePin) Recheck() error            { return nil }
 // poolRig is replaceRig on such a root. Its library folder plays the pool and a
 // second folder the disk: the seams find the film on that disk, and the fake
 // swapper journals the route it was given. asked and unpinned count the calls.
-func poolRig(t *testing.T, p placement.Preset) (r *rig, sw *fakeSwapper, disk string, asked, unpinned *int) {
+func poolRig(t *testing.T, p placement.Preset) (r *rig, sw *fakeSwapper, disk string, asked *int, unpinned *atomic.Int32) {
 	t.Helper()
 	openGate(t)
 	r, _, sw = replaceRig(t, p)
 	r.caps = poolCaps()
 	disk = t.TempDir()
-	asked, unpinned = new(int), new(int)
+	asked, unpinned = new(int), new(atomic.Int32)
 	stubHandles(t, func() []string { return nil })
 	oldResolve, oldIdentify, oldPin := resolveMember, identifyDir, pinFolder
 	t.Cleanup(func() { resolveMember, identifyDir, pinFolder = oldResolve, oldIdentify, oldPin })
@@ -61,7 +62,7 @@ func poolRig(t *testing.T, p placement.Preset) (r *rig, sw *fakeSwapper, disk st
 	}
 	identifyDir = func(string) (fsops.DirIdentity, error) { return fsops.DirIdentity{Device: 7, Inode: 8}, nil }
 	pinFolder = func(dir string, id fsops.DirIdentity) (fix.PinnedFolder, func() error, error) {
-		return fakePin{dir, id}, func() error { *unpinned++; return nil }, nil
+		return fakePin{dir, id}, func() error { unpinned.Add(1); return nil }, nil
 	}
 	sw.replace = func(rec swap.Record) (swap.Record, error) {
 		if n := len(sw.routes); n > 0 {
@@ -89,7 +90,13 @@ func runOne(t *testing.T, r *rig, want State) (Record, Target) {
 // film: the job runs there, the route names the pool's folder and the disk, and
 // what the fix tells is the library's own names, with the disk beside them.
 func TestDispatchMemberRouteOnlyWithOptIn(t *testing.T) {
-	r, sw, disk, _, unpinned := poolRig(t, placement.ReplaceKeep)
+	for _, p := range []placement.Preset{placement.ReplaceKeep, placement.WaitOneLink} { // the film has one link
+		t.Run(string(p), func(t *testing.T) { memberRouteWithOptIn(t, p) })
+	}
+}
+
+func memberRouteWithOptIn(t *testing.T, p placement.Preset) {
+	r, sw, disk, _, unpinned := poolRig(t, p)
 	r.ps.MemberDiskReplace = true
 	rec, film := runOne(t, r, StateDone)
 
@@ -104,8 +111,10 @@ func TestDispatchMemberRouteOnlyWithOptIn(t *testing.T) {
 		sw.routes[0].DirID != (fsops.DirIdentity{Device: 7, Inode: 8}) {
 		t.Fatalf("routes %+v", sw.routes)
 	}
-	if readFile(t, on) != "the verified copy" || *unpinned != 1 {
-		t.Fatalf("on the disk %q, folder let go %d times", readFile(t, on), *unpinned)
+	// The folder is let go once the attempt returned, after the fix reads done.
+	r.until("the folder let go", func() bool { return unpinned.Load() > 0 })
+	if readFile(t, on) != "the verified copy" || unpinned.Load() != 1 {
+		t.Fatalf("on the disk %q, folder let go %d times", readFile(t, on), unpinned.Load())
 	}
 	res := rec.Result
 	if res == nil || !res.Replaced || res.Sibling != film.ServerPath || res.Disk != disk || rec.PlacementNote != "" ||
@@ -125,21 +134,21 @@ func TestDispatchOrdinaryRootKeepsItsOwnExchange(t *testing.T) {
 	}
 }
 
-// With the opt-in off, or with a preset the disks cannot serve yet, the copy goes
-// side by side for good and the fix says why.
+// With the opt-in off the copy goes side by side for good, a film that seeds or
+// not, and the fix says why.
 func TestDispatchOptInOffPublishesSideBySideWithReason(t *testing.T) {
 	for name, c := range map[string]struct {
 		preset placement.Preset
-		optIn  bool
+		links  uint64
 		why    string
 	}{
-		"opt-in off":            {placement.ReplaceKeep, false, placement.MemberOptInOff},
-		"opt-in off, one link":  {placement.WaitOneLink, false, placement.MemberOptInOff},
-		"later replace not yet": {placement.WaitOneLink, true, placement.MemberNoLaterReplace},
+		"replace at once":       {placement.ReplaceKeep, 1, placement.MemberOptInOff},
+		"per film, not seeding": {placement.WaitOneLink, 1, placement.MemberOptInOff},
+		"per film, seeding":     {placement.WaitOneLink, 2, placement.MemberOptInOff},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, sw, _, asked, _ := poolRig(t, c.preset)
-			r.ps.MemberDiskReplace = c.optIn
+			r.memberLinks = func(string) (uint64, error) { return c.links, nil }
 			rec, film := runOne(t, r, StateDone)
 			if rec.PlacementNote != c.why || rec.LaterReplace != nil || rec.Result.Replaced || rec.Result.Sibling == film.ServerPath {
 				t.Fatalf("note %q later %+v result %+v", rec.PlacementNote, rec.LaterReplace, rec.Result)
@@ -243,7 +252,7 @@ func TestUnresolvedFileRefusedUntouched(t *testing.T) {
 // The gate decides before any of it.
 func TestDispatchMemberRouteStaysShutWithoutTheGate(t *testing.T) {
 	r, sw, _, asked, _ := poolRig(t, placement.ReplaceKeep)
-	replaceGateForTests = false
+	shutGate(t)
 	r.ps.MemberDiskReplace = true
 	r.start()
 	if res := r.enqueue(r.film("A", 10)); res.Queued != 0 || len(res.Refused) != 1 || res.Refused[0].Code != RefusePreset {
@@ -251,26 +260,5 @@ func TestDispatchMemberRouteStaysShutWithoutTheGate(t *testing.T) {
 	}
 	if *asked != 0 || len(sw.replaces()) != 0 {
 		t.Fatal("the disk route ran behind the shut gate")
-	}
-}
-
-// A copy waiting to replace its original once seeding ends is still stopped on a
-// pool that can replace only through its disks, opt-in or not.
-func TestLaterReplaceStillRefusedOnMemberOnlyRoot(t *testing.T) {
-	r, id, turn, _ := laterRig(t)
-	if err := os.Remove(filepath.Join(r.scratch, "torrent-A.mkv")); err != nil { // seeding ended: one link
-		t.Fatal(err)
-	}
-	r.mu.Lock()
-	r.caps = poolCaps()
-	r.ps.MemberDiskReplace = true
-	r.mu.Unlock()
-	turn()
-	if got := turn(); len(got) != 0 {
-		t.Fatalf("replaced: %v", got)
-	}
-	rec := r.state(id)
-	if rec.LaterReplace == nil || !strings.Contains(rec.LaterReplace.Stopped, "refused the trial exchange") || rec.Result.Replaced {
-		t.Fatalf("%+v", rec.LaterReplace)
 	}
 }

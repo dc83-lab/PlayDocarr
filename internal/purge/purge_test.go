@@ -382,6 +382,7 @@ func replaceScene(t *testing.T) (*scene, swap.Record) {
 }
 
 func TestHeldOriginalIsListOnly(t *testing.T) {
+	purgeOff(t)
 	s, rep := replaceScene(t)
 	c := one(t, plan(t, s.in))
 	if c.Kind != swap.PurgeHeldOriginal || c.State != Kept || c.Name != rep.Retention ||
@@ -403,6 +404,7 @@ func TestHeldOriginalIsListOnly(t *testing.T) {
 // record's last change; a replace journaled before the field existed is held
 // for a person, and an undone replace starts no clock.
 func TestHeldOriginalClockStartsAtTheExchange(t *testing.T) {
+	purgeOff(t)
 	s, rep := replaceScene(t)
 	s.in.Journal[0].ExchangedAt = t0.Add(-3 * day)
 	s.in.Journal[0].UpdatedAt = t0 // parked later; the clock does not move
@@ -450,7 +452,7 @@ func TestHeldNameOfUndoneReplaceIsNeverPurged(t *testing.T) {
 				t.Fatalf("got %+v", got)
 			}
 			for _, c := range got {
-				if c.State != Kept {
+				if c.Kind == swap.PurgeHeldOriginal && c.State != Kept {
 					t.Errorf("%s %s is %s, want kept", c.Kind, c.Name, c.State)
 				}
 			}
@@ -479,8 +481,8 @@ func TestUndoneReplaceListsNoUndoneCopy(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 	for _, c := range got {
-		if c.State != Kept || c.FixID != "f2" {
-			t.Errorf("%s %s is %s for fix %q, want kept for f2", c.Kind, c.Name, c.State, c.FixID)
+		if c.FixID != "f2" {
+			t.Errorf("%s %s is for fix %q, want f2", c.Kind, c.Name, c.FixID)
 		}
 	}
 }
@@ -489,6 +491,7 @@ func TestUndoneReplaceListsNoUndoneCopy(t *testing.T) {
 // ended: the held original belongs to the fix of the side-by-side publish,
 // and is listed only; once that replace is undone no undone copy is listed.
 func TestReplaceAfterSeedingHeldOriginal(t *testing.T) {
+	purgeOff(t)
 	later := swap.LaterReplaceJob(pubJob)
 	held, _ := swap.Names(source, later)
 	rep := swap.Record{JobID: later, Op: swap.OpReplace, Path: source, Converted: sibling, Retention: held,
@@ -508,7 +511,7 @@ func TestReplaceAfterSeedingHeldOriginal(t *testing.T) {
 	s.in.Fixes = []Fix{{ID: "f1", State: FixUndone, JobID: pubJob, UndoneAt: t0.Add(day)}}
 	s.disk[undo.Quarantine] = true
 	for _, c := range plan(t, s.in) {
-		if c.Kind == swap.PurgeUndoneCopy || c.State != Kept || c.FixID != "f1" {
+		if c.Kind == swap.PurgeUndoneCopy || c.State == Eligible || c.FixID != "f1" {
 			t.Errorf("listed %+v", c)
 		}
 	}
@@ -535,6 +538,7 @@ func TestReplaceAfterSeedingHeldOriginal(t *testing.T) {
 // request, so the held original is due at once. Without the request, after an
 // undo, for a fix no longer done, or after a purge conflict, it is not.
 func TestReleasedOriginalIsDueAtOnce(t *testing.T) {
+	purgeOff(t)
 	later := swap.LaterReplaceJob(pubJob)
 	held, _ := swap.Names(source, later)
 	rep := swap.Record{JobID: later, Op: swap.OpReplace, Path: source, Converted: sibling, Retention: held,

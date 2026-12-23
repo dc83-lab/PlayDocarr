@@ -4,8 +4,8 @@ name: acceptance
 # SIGKILL crash recovery on loop-mounted ext4, xfs and btrfs, plus a mergerfs
 # pool as the negative control, plus replace on a mergerfs pool through the disk
 # that holds the film (mergerfs-member: that route's release-blocking leg).
-# Replace stays disabled in every release until this is green; turning it on is
-# the owner's decision, not this workflow's.
+# Replace is on since 1.1 (the person chooses it per library), so no release ships
+# while this is red.
 # The repository is on GitHub Free, so it runs only when the file-safety code
 # changes, or by hand. Local equivalent: scripts/acceptance-local.sh.
 on:
@@ -21,6 +21,10 @@ on:
       - internal/fixqueue/journal.go
       - internal/fixqueue/worker.go
       - internal/fixqueue/memberdispatch.go
+      - internal/fixqueue/laterdisk.go
+      - internal/fixqueue/laterreplace.go
+      - internal/fixqueue/laterproof.go
+      - internal/fix/source.go
       - internal/fixqueue/acceptance_member_linux_test.go
       - .github/workflows/acceptance.yml
   pull_request:
@@ -33,6 +37,10 @@ on:
       - internal/fixqueue/journal.go
       - internal/fixqueue/worker.go
       - internal/fixqueue/memberdispatch.go
+      - internal/fixqueue/laterdisk.go
+      - internal/fixqueue/laterreplace.go
+      - internal/fixqueue/laterproof.go
+      - internal/fix/source.go
       - internal/fixqueue/acceptance_member_linux_test.go
       - .github/workflows/acceptance.yml
 permissions:
@@ -67,26 +75,24 @@ jobs:
           # importer's new file on the other disk, as many home pools run.
           - fs: mergerfs-member-mfs
             expect: member
-          # NOT RUNNING YET: needs the release .debs fetched with pinned SHA-256.
-          # The decision (2026-12-18, condition 9) asks for these three versions.
-          # To turn one on, fill in deb_sha256 from a package checked by hand and
-          # uncomment it; the step below refuses a package without a matching
-          # sum. The package names follow the upstream pattern and are unchecked.
-          # - fs: mergerfs-member
-          #   expect: member
-          #   mergerfs: 2.40.2
-          #   deb: mergerfs_2.40.2.ubuntu-noble_amd64.deb
-          #   deb_sha256: ''
-          # - fs: mergerfs-member
-          #   expect: member
-          #   mergerfs: 2.41.1
-          #   deb: mergerfs_2.41.1.ubuntu-noble_amd64.deb
-          #   deb_sha256: ''
-          # - fs: mergerfs-member
-          #   expect: member
-          #   mergerfs: 2.42.0
-          #   deb: mergerfs_2.42.0.ubuntu-noble_amd64.deb
-          #   deb_sha256: ''
+          # The three versions the decision of 2026-12-18 asks for (condition 9),
+          # from the upstream releases. 2.41.1 and 2.42.0 match the digest GitHub
+          # publishes; it has none for 2.40.2, pinned as downloaded 2026-12-23.
+          - fs: mergerfs-member
+            expect: member
+            mergerfs: 2.40.2
+            deb: mergerfs_2.40.2.ubuntu-noble_amd64.deb
+            deb_sha256: d1f6504a644df1acd8874cafdcd8283ee9cf82594752108ab54578d75fb9fad4
+          - fs: mergerfs-member
+            expect: member
+            mergerfs: 2.41.1
+            deb: mergerfs_2.41.1.ubuntu-noble_amd64.deb
+            deb_sha256: 118a95b62dc1dd16f1bb9529670ef412a78b4a1a0b576ffbd319b41511a5c12d
+          - fs: mergerfs-member
+            expect: member
+            mergerfs: 2.42.0
+            deb: mergerfs_2.42.0.ubuntu-noble_amd64.deb
+            deb_sha256: 7161ac65fb12cda88832a32226451d2dd83d1f56b84f3ed18f3e303233bc7760
     env:
       FS: ${{ matrix.fs }}
     steps:
