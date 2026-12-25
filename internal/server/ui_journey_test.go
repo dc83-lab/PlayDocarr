@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -29,12 +28,6 @@ const uiCommon = `
 Object.assign(S, {me: {role: 'owner'}, devicesKept: true, devices: [{id: 'd', name: 'Living-room TV', profile_id: 'p', profile_name: 'TV', is_default: true}],
   settings: {media_server: {source: 'saved', kind: 'jellyfin', url: 'http://media:8096', version_known: true}, media_server_kinds: [{kind: 'jellyfin', name: 'Jellyfin'}]},
   health: {fixes: {on: true, replace_enabled: true, held_purge_enabled: true}}, fixes: {fixes: []}});
-const FF = o => Object.assign({allowed: false, accepted: '', can_allow: true, why_not: [], report_id: 'r', need_bytes: 30e9, starts_at: null, starts_why: 'the fix hours are not set',
-  films: [{kind: 'dv_p7_to_p81', kind_label: 'Dolby Vision to profile 8.1', item_id: 'a', title: 'Film <A>', root: '/library/films', size_bytes: 20e9, need_bytes: 30e9, fits: true, loss: '', needs_approval: false,
-    alternatives: [{item_id: 'b', title: 'Film B', root: '/library/films', size_bytes: 9e9, need_bytes: 14e9, fits: true}, {item_id: 'c', title: 'Film C', root: '/library/films', size_bytes: 90e9, need_bytes: 140e9, fits: false}]}],
-  space: [{root: '/library/films', roots: ['/library/films'], scratch: true, free_bytes: 200e9, floor_bytes: 50e9, need_bytes: 30e9, short_bytes: 0}],
-  originals: [{root: '/library/films', choice: 'replace', answered: true, keep_original_days: 3, replace_when: 'per_film', auto_purge: true, delete_waits: true}],
-  waiting_films: 41, needs_approval_films: 2, waves: true}, o);
 `
 
 // runUI runs script in the page's own scope and decodes what it assigns to out.
@@ -77,159 +70,200 @@ func mustNotContain(t *testing.T, what, text string, not ...string) {
 func TestUIHomeStates(t *testing.T) {
 	var out []struct{ Want, Got, HTML string }
 	runUI(t, `
-const base = {error: '', server: true, device: true, report: true, checking: false, owner: true, fxOn: true, asks: false, jobs: [], failed: null, allowed: false, fixable: true, reading: 0, answered: true, stayed: false};
-const rep = {summary: {}, profile: {id: 'p', name: 'TV'}, results: []}, c = {fxOn: true, libraries: [{settings: {preset: 'wait_for_one_link'}}], notify: {webhook: {}, telegram: {}}, chats: [], work: {settings: {}, status: {}}};
-const q = {id: 'f', state: 'queued', canary: true, title: 'Film <A>'};
+const base = {apart: '', untested: '', error: '', server: true, device: true, report: true, owner: true, fxOn: true, answer: 'yes', yes: true, days: 14, run: {stage: 'going'}, asks: 0, waits: [], jobs: [], failed: null, left: 0, work: {}};
+const q = {id: 'f', state: 'queued', title: 'Film <A>'}, no = {answer: 'no', yes: false}, blank = {answer: '', yes: false}, custom = {answer: 'custom', yes: false};
 INBOX = {ds: [{kind: 'canary'}]};
 out = [
-  ['error', {error: 'store <error>', asks: true}], ['setup', {server: false, report: false}], ['setup', {device: false, report: false}],
-  ['scanning', {report: false}], ['scanning', {checking: true}], ['scanning', {reading: 4}],
-  ['answer', {asks: true, jobs: [q], allowed: true}], ['off', {fxOn: false}], ['tonight', {allowed: true, jobs: [q], tests: 1}],
-  ['tonight', {allowed: true, jobs: [Object.assign({outside_window: true}, q)]}],
-  ['failed', {allowed: true, failed: {id: 'f', title: 'Film <A>', reason: 'no <space>'}}], ['consent', {}], ['originals', {answered: false}],
-  ['consent', {failed: {id: 'f', title: 'Film <A>', reason: 'old'}}], ['stayed', {stayed: true}], ['viewer', {owner: false}], ['steady', {allowed: true}], ['steady', {fixable: false}],
-].map(([Want, o]) => { const f = Object.assign({}, base, o), Got = homeState(f); return {Want, Got, HTML: mainCard(Got, f, {rep, c, ff: FF()})}; });
-globalThis.fetch = async () => new Response(JSON.stringify({id: 'p', items: [{source_id: 'a', test: true}, {source_id: 'b'}]}), {headers: {'Content-Type': 'application/json'}});
-out.push({Want: '1', Got: String(await testJobs([{plan_id: 'p', source_id: 'a'}, {plan_id: 'p', source_id: 'b'}])), HTML: ''});
+  ['error', {error: 'store <error>', asks: 1}], ['setup', {server: false}], ['setup', {device: false}], ['question', Object.assign({asks: 1}, blank)],
+  ['answer', {asks: 1, jobs: [q]}], ['checking', {report: false}], ['checking', {run: {stage: 'checking'}}], ['off', {fxOn: false}], ['off', Object.assign({fxOn: false}, custom)],
+  ['untested', {untested: '1.<2>'}], ['paths', {apart: '/media/<x>'}], ['working', {jobs: [q]}], ['working', {jobs: [Object.assign({}, q, {state: 'running'}), q]}],
+  ['waiting', {waits: [{id: 'f', remedy: 'x'}]}], ['blocked', {run: {stage: 'blocked', code: 'no_space', message: 'too <little> room'}}],
+  ['blocked', {report: false, run: {stage: 'blocked', code: 'library_unread', message: 'too <little> room'}}], ['paused', {run: {stage: 'paused'}}], ['paused', {report: false, run: {stage: 'paused'}}], ['blocked', {run: {stage: 'blocked', code: 'files_not_found', message: 'too <little> room'}}], ['blocked', {run: {stage: 'blocked', code: 'over_limit', message: 'too <little> room'}}], ['working', {jobs: [q], run: {stage: 'paused'}}],
+  ['failed', {failed: {id: 'f', title: 'Film <A>'}}], ['reading', {run: {stage: 'reading', unread: 4}}], ['steady', {left: 3}], ['steady', {}],
+  ['steady', Object.assign({left: 3}, no)], ['steady', Object.assign({fxOn: false}, no)], ['steady', Object.assign({owner: false}, blank)],
+].map(([Want, o]) => { const f = Object.assign({}, base, o), Got = homeState(f); return {Want, Got, HTML: mainCard(Got, f)}; });
 `, &out)
-	if len(out) != 19 {
+	if len(out) != 28 {
 		t.Fatalf("%d states", len(out))
 	}
-	says := map[string]string{"error": "store &lt;error&gt;", "setup": "Continue set-up", "scanning": "nothing", "answer": `<div id="inbox">`, "off": "This server only reports",
-		"tonight": "waits its turn", "failed": "no &lt;space&gt;", "consent": "Allow test fixes", "originals": "Your answer starts nothing", "stayed": "Look at the test fixes",
-		"viewer": "is the owner's", "steady": "Nothing left to fix"}
+	says := map[string]string{"error": "store &lt;error&gt;", "setup": "#/setup", "question": "", "answer": `<div id="inbox">`, "checking": "This only reads", "off": "Fixing is off",
+		"untested": "1.&lt;2&gt;", "paths": "/media/&lt;x&gt;", "working": "film", "waiting": "almost ready", "paused": "Continue", "blocked": "Too &lt;little&gt; room", "failed": "Film &lt;A&gt;", "reading": "Reading 4 films to fix", "steady": "fix"}
 	for _, s := range out {
 		if s.Got != s.Want {
 			t.Errorf("state %s, want %s", s.Got, s.Want)
 		}
-		if s.HTML == "" {
-			continue
-		}
-		if n := strings.Count(s.HTML, `id="maincard"`); n != 1 || !strings.Contains(strings.ToLower(s.HTML), strings.ToLower(says[s.Got])) {
-			t.Errorf("%s: %d main cards, without %q:\n%s", s.Got, n, says[s.Got], s.HTML)
-		}
+		mustContain(t, s.Got, strings.ToLower(s.HTML), strings.ToLower(says[s.Got]))
 		mustNotContain(t, s.Got, s.HTML, "Film <A>", "undefined", "NaN", "Invalid Date")
-		if s.Got == "tonight" && !strings.Contains(s.HTML, "When it starts is not known.") && !strings.Contains(s.HTML, "It does not wait for the fix hours") {
-			t.Errorf("tonight names a start nobody gave:\n%s", s.HTML)
+		if n := strings.Count(s.HTML, `class="btn"`) + strings.Count(s.HTML, "<button"); n > 1 {
+			t.Errorf("%s offers %d actions", s.Got, n)
 		}
 	}
 }
 
-// A film that waits because somebody watches says so in its heading.
-func TestUIHomeSaysSomeoneIsWatching(t *testing.T) {
-	var out string
+// Home offers the apps that are not connected, each with what it gives, and nothing once they are or when
+// what is connected could not be read.
+func TestUIHomeOffersOtherApps(t *testing.T) {
+	var out struct{ None, Arr, All, Webhook, Unread, Brief, Row, RowOn string }
 	runUI(t, `
-S.fixes = {worker: {waiting: {reason: 'playback', detail: 'something is playing'}}, fixes: []};
-out = tonightCard({jobs: [{id: 'f', state: 'queued', title: 'Film A', outside_window: true}], tests: 1}, {work: {}});
+const arr = [{id: 'a', kind: 'sonarr'}], q = {url: 'x'}, off = {telegram: {}, webhook: {}}, on = {telegram: {enabled: true}};
+out = {None: appsCard({arr: []}, off), Arr: appsCard({arr}, off), All: appsCard({arr, qbittorrent: q}, on), Webhook: appsCard({arr, qbittorrent: q}, {webhook: {enabled: true}}),
+  Unread: appsCard(null, null), Brief: appsCard({arr}, off, true), Row: telegramRow({}), RowOn: telegramRow({enabled: true})};
 `, &out)
-	mustContain(t, "the card", out, "Someone is watching: 1 test film waits", "one that had begun starts again afterwards", "a film starts when nobody is watching")
-	mustNotContain(t, "the card", out, "waits its turn")
+	mustContain(t, "nothing connected", out.None, "Radarr, Sonarr", "#/settings?a=s-arr", "#/settings?a=s-qbit", "#/settings?a=s-telegram", "Not now")
+	mustContain(t, "one connected", out.Arr, "qBittorrent", "Telegram")
+	mustNotContain(t, "one connected", out.Arr, "Radarr")
+	if out.All != "" || out.Webhook != "" || out.Unread != "" {
+		t.Errorf("offers what is there or not known: %q %q %q", out.All, out.Webhook, out.Unread)
+	}
+	mustContain(t, "beside the fixed films", out.Brief, "Connect qBittorrent, Telegram", "appslater")
+	mustNotContain(t, "beside the fixed films", out.Brief, "<section")
+	mustContain(t, "Telegram in Settings", out.Row, ">Connect<", "s-telegram")
+	mustContain(t, "Telegram in Settings, on", out.RowOn, "✓ On", ">Change<")
 }
 
-// A consent given before the card existed is enough only while the server says
-// so: where a deletion waits for the card, the card is shown.
-func TestUIHomeFactsTrustTheServer(t *testing.T) {
+// The question about a test film says why it is asked and how often; no other question does.
+func TestUITestQuestionSaysWhyAndHowOften(t *testing.T) {
+	var out struct{ Test, Other, Play, Seen string }
+	runUI(t, `
+const d = kind => homeDecision({id: 'd', kind, resolutions: ['played_right'], seen: {device: 'TV', in_place: true}}, null, {id: 'f', title: 'Film'});
+const v = direct => homeDecision({id: 'd', kind: 'canary', resolutions: ['played_right'], seen: {device: 'TV', version: 'V2', direct}}, null, {id: 'f', title: 'Film'});
+out = {Test: d('canary'), Other: d('error'), Play: v(null), Seen: v({player: 'Box · App'})};
+`, &out)
+	mustContain(t, "a test", out.Test, "for two minutes", "Only you can see the picture.", "once per kind of problem")
+	mustNotContain(t, "another question", out.Other, "once per kind")
+	mustContain(t, "a version not seen yet", out.Play, "version <b>V2</b>")
+	mustContain(t, "a version seen playing", out.Seen, "played directly on Box · App")
+}
+
+// Queued films say why they wait: somebody watches, the hour, or their own breaks.
+func TestUIHomeSaysWhyFilmsWait(t *testing.T) {
+	var out struct{ Watching, Later, Never string }
+	runUI(t, `
+const jobs = [{id: 'f', state: 'queued'}];
+S.fixes = {worker: {waiting: {reason: 'playback'}}}; out = {Watching: waitWords({jobs})};
+S.fixes = {worker: {}}; out.Later = waitWords({jobs, work: {status: {next_open: '2099-12-24T01:00:00Z'}}}); out.Never = waitWords({jobs, work: {status: {}}});
+`, &out)
+	mustContain(t, "watching", out.Watching, "Someone is watching.")
+	mustContain(t, "later", out.Later, "Fixing starts ", "2099")
+	mustContain(t, "never", out.Never, "Your breaks cover every fix hour.")
+}
+
+// The status line and the film rows never promise a deletion that is paused, nor hide one that is not.
+func TestUIHomeOriginals(t *testing.T) {
 	var out struct {
-		Old, Waits, Unread bool
-		Asks               string
+		StopFailed, RealFailed                                                                                                              bool
+		Back, Beside, LinkOnly, Yes, No, NoClean, Custom, Rows, Paused, Gone, Reader, Now, Stopped, Off, Waits, CopyGone, CopyKept, CopyDue string
 	}
 	runUI(t, `
-const ms = {source: 'saved'}, rep = {results: []}, c = {fxOn: true, work: {settings: {lossless_consent: {granted: true}}}, libraries: []};
-const facts = ff => homeFacts(ms, rep, c, ff, {ds: []}, '');
-out = {Old: facts(FF({allowed: true})).allowed, Waits: facts(FF({allowed: false})).allowed, Unread: facts({error: 'x'}).allowed};
-S.fixes = {fixes: []};
-out.Asks = homeState(Object.assign(facts(FF({films: [], needs_approval_films: 0, originals: [{root: '/a', choice: 'report_only', answered: false}], can_allow: false, why_not: [{code: 'originals_unanswered', message: 'x'}]})), {device: true}));
+const c = {work: {status: {next_open: '2099-12-24T01:00:00Z'}}}, f = o => Object.assign({owner: true, fxOn: true, answer: 'yes', yes: true, days: 14, untested: '', libs: [{root: '/m/films', settings: {auto_purge: true}, undone_copies_purge: true}]}, o);
+const lib = o => f({libs: [Object.assign({root: '/m/films', settings: {auto_purge: true}}, o)]}), copy = o => held(Object.assign({kind: 'undone_copy'}, o));
+const held = o => ({items: [Object.assign({fix_id: 'f', root: '/m/films', kind: 'held_original', state: 'waiting', eligible_at: '2099-01-06T00:00:00Z'}, o)]});
+const recs = [{id: 'f', state: 'done', title: 'Film <A>', result: {replaced: true, sibling: '/a'}, undoable: true}];
+const back = [Object.assign({}, recs[0], {state: 'undone', undoable: false})];
+const no = f({answer: 'no', yes: false});
+const failed = r => { S.fixes = {fixes: [Object.assign({id: 's', state: 'failed'}, r)]}; return !!homeFacts({}, null, c, {answer: 'yes'}, null, null, '').failed; };
+const beside = [Object.assign({}, back[0], {result: {sibling: '/a'}})];
+out = {Back: filmsCard(back, held({state: 'gone'}), f()), Beside: filmsCard(beside, null, f()), LinkOnly: filmsCard(beside, copy({kind: 'undone_copy_link_only'}), f()), StopFailed: failed({error: 'stopped by a person'}), RealFailed: failed({error: 'no space'}), Yes: homeStatus(f(), c, null), No: homeStatus(no, c, held()), NoClean: homeStatus(no, c, held({state: 'gone'})), Custom: homeStatus(f({answer: 'custom', yes: false}), c, null),
+  Rows: filmsCard(recs, held(), f()), Paused: filmsCard(recs, held(), no), Gone: filmsCard(recs, held({state: 'gone'}), f()), Reader: filmsCard(recs, held(), f({owner: false})), Now: filmsCard(recs, held({state: 'eligible'}), f()),
+  Stopped: homeStatus(f({run: {stage: 'paused'}}), c, null), Off: filmsCard(recs, held(), lib({settings: {auto_purge: false}})), Waits: filmsCard(recs, held(), lib({delete_waits: true})),
+  CopyGone: filmsCard(back, copy({state: 'gone'}), f()), CopyKept: filmsCard(back, copy(), lib({})), CopyDue: filmsCard(back, copy(), f())};
 `, &out)
-	if !out.Old || out.Waits || !out.Unread || out.Asks != "originals" {
-		t.Fatalf("%+v", out)
+	mustContain(t, "after an undo", out.Back, "Undone · original is back")
+	mustNotContain(t, "after an undo", out.Back, "original deleted")
+	mustNotContain(t, "after an undo of a copy beside its original", out.Beside+out.LinkOnly, "original is back")
+	mustContain(t, "an undone copy with one name left", out.LinkOnly, "copy deleted after")
+	if out.StopFailed || !out.RealFailed {
+		t.Errorf("a person's Stop is a failure: %v, a real failure is one: %v", out.StopFailed, out.RealFailed)
 	}
+	mustContain(t, "yes", out.Yes, "Replacing · 14-day undo · next run")
+	mustContain(t, "no", out.No, "Report only · deletion paused")
+	mustContain(t, "no, nothing held", out.NoClean, "Report only · nothing changed")
+	mustContain(t, "custom", out.Custom, "Custom · per library")
+	mustContain(t, "a row", out.Rows, "Film &lt;A&gt;", "Replaced · original deleted after ", `data-undo="f"`)
+	mustNotContain(t, "a row", out.Rows, "Film <A>")
+	mustContain(t, "after a no", out.Paused, "deletion paused")
+	mustNotContain(t, "after a no", out.Paused, "deleted after")
+	mustContain(t, "deleted", out.Gone, "original deleted")
+	mustContain(t, "after Stop", out.Stopped, "Paused · 14-day undo")
+	mustContain(t, "its library does not delete by itself", out.Off, "deletion paused")
+	mustContain(t, "the consent was withdrawn", out.Waits, "deletion paused")
+	mustContain(t, "an undone copy went", out.CopyGone, "copy deleted")
+	mustNotContain(t, "an undone copy went", out.CopyGone, "original deleted")
+	mustContain(t, "an undone copy stays", out.CopyKept, "copy kept")
+	mustContain(t, "an undone copy goes later", out.CopyDue, "copy deleted after ")
+	mustContain(t, "time is up", out.Now, "original can be deleted now")
+	mustNotContain(t, "another reader", out.Reader, "data-undo")
 }
 
-// The consent card: the films, when, the space, the originals with the deletion
-// rule, how many wait; two buttons with exact words, and a disabled one says why.
-func TestUIConsentCard(t *testing.T) {
-	var out struct{ OK, Plus, Start, Now, Short, Lossy, Empty, Old, Error, Off, Reader string }
+// The one question: nothing is picked beforehand, the deletion is said beside it, a yes that cannot be
+// is off with its reason, and expired originals are announced before the yes that deletes them.
+func TestUIQuestion(t *testing.T) {
+	var out struct{ Blank, Yes, Torrents, Seeding, Expired, NoTime, Blocked, Some, No, Same, Again, Reader, Unread string }
 	runUI(t, `
-const rep = {results: []}, bad = FF().films[0];
-out = {OK: consentHTML(FF(), rep), Now: consentHTML(FF({starts_at: new Date().toISOString(), starts_why: 'as soon as nothing is playing'}), rep), Start: consentHTML(FF({starts_at: '2099-12-24T01:00:00Z', starts_why: 'the fix hours open then'}), rep),
-  Short: consentHTML(FF({can_allow: false, why_not: [{code: 'no_space', message: 'the test films need 12 GB more'}], space: [{root: '/library/films', roots: ['/library/films'], free_bytes: 60e9, floor_bytes: 50e9, need_bytes: 22e9, short_bytes: 12e9}]}), rep),
-  Lossy: consentHTML(FF({films: [Object.assign({}, bad, {needs_approval: true, loss: 'the enhancement layer'})], can_allow: false, why_not: [{code: 'no_test_films', message: 'no film can be tested'}]}), rep),
-  Plus: consentHTML(FF({films: [Object.assign({}, bad, {kind: 'hdr10plus_to_hdr10', needs_approval: false, loss: ''})]}), rep), Empty: consentHTML(FF({films: []}), rep), Old: consentHTML(FF({originals: [{root: '/library/films', choice: 'report_only', answered: false}]}), rep), Error: consentHTML({error: 'no <answer>'}, rep)};
-S.health.fixes.on = false; out.Off = consentHTML({error: 'x'}, rep); S.health.fixes.on = true;
-S.me.role = 'read'; out.Reader = consentHTML(FF(), rep);
+const lib = o => Object.assign({root: '/library/<films>'}, o), rv = o => Object.assign({answer: '', undo_days: 14, libraries: [lib()], ask_torrents: false, expired: {count: 0, bytes: 0}}, o);
+const q = (r, pick, opts, torrents = '') => { QA = {pick, torrents, msg: ''}; return questionHTML(r, opts); };
+const stop = lib({root: '/b', blocked: true, why: 'no <room>'});
+out = {Blank: q(rv(), ''), Yes: q(rv(), 'yes'), Torrents: q(rv({ask_torrents: true}), 'yes'), Seeding: q(rv({ask_torrents: true}), 'yes', {}, 'yes'), Expired: q(rv({expired: {count: 3, bytes: 12e10}}), 'yes'),
+  NoTime: q(rv({undo_days: 0}), ''), Blocked: q(rv({libraries: [stop]}), ''), Some: q(rv({libraries: [lib(), stop]}), 'yes'), No: q(rv({ask_torrents: true, expired: {count: 3, bytes: 1}}), 'no'), Same: q(rv({answer: 'yes'}), 'yes', {now: 'yes'}), Again: q(rv({answer: 'yes', ask_torrents: true}), 'yes', {now: 'yes'}, 'no'), Unread: questionHTML(null)};
+S.me.role = 'read'; out.Reader = q(rv(), '');
 `, &out)
-	mustContain(t, "the card", out.OK, `<button id="ffallow" >Allow test fixes</button><button id="ffstay" class="outline strong">Stay with the report</button>`,
-		"Film &lt;A&gt; — 20 GB", "Film B — 9.0 GB", `<option value="c"  disabled>Film C — 90 GB (does not fit now)`, `<label class="sr" for="ff0">`,
-		"When it starts is not known. The fix hours are not set.", "needs about", ">30 GB</b>", ">200 GB</b> free; 50 GB must stay free",
-		"kept hidden for 3 days and deleted by itself, never before the copy has played directly on your device", "The original of a test film is not deleted before you answer.",
-		"41 films wait for your answer.", "They do not all fit at once", "2 films can only be fixed with a loss", "Same picture and sound: nothing is lost.")
-	mustContain(t, "an HDR10+ film", out.Plus, "only the HDR10+ dynamic metadata is dropped")
-	mustNotContain(t, "an HDR10+ film", out.Plus, "nothing is lost")
-	mustNotContain(t, "the card", out.OK, "Film <A>", "Not possible now", "Not before", "undefined")
-	mustContain(t, "a known start", out.Start, "Not before ", "The fix hours open then.")
-	mustContain(t, "a start that is now", out.Now, "It may start right after your yes. As soon as nothing is playing.")
-	mustContain(t, "short of space", out.Short, `<button id="ffallow" disabled aria-describedby="ffwhy">`, "12 GB short", "The test films need 12 GB more.")
-	mustContain(t, "only lossy", out.Lossy, `disabled aria-describedby="ffwhy"`, "No film can be tested.")
-	mustNotContain(t, "only lossy", out.Lossy, "Film &lt;A&gt;")
-	mustContain(t, "no film left", out.Empty, `<button id="ffallow" >`, "No test film is left to make.")
-	mustContain(t, "an old choice", out.Old, "you have not said yet")
-	mustContain(t, "an error", out.Error, "no &lt;answer&gt;", "Try again", "Stay with the report")
-	mustNotContain(t, "an error", out.Error, "ffallow")
-	mustContain(t, "fixes off", out.Off, `disabled aria-describedby="ffwhy"`, "Fixes is off")
-	mustContain(t, "not the owner", out.Reader, `disabled aria-describedby="ffwhy"`, "Only the owner changes settings")
+	const off, on = `<button id="qsave" disabled>`, `<button id="qsave" >`
+	mustContain(t, "nothing picked", out.Blank, "Replace the files your TV can't play?", "Undo lasts 14 days; then originals are deleted permanently.", "You check one test film per kind of problem; the rest follow by themselves.", "Nothing on disk is copied, moved or deleted.", off)
+	mustNotContain(t, "nothing picked", out.Blank, "checked", "torrents", "older original")
+	mustContain(t, "yes", out.Yes, `value="yes" checked`, on)
+	mustContain(t, "torrents not said", out.Torrents, "Do torrents download straight into these folders?", off)
+	mustContain(t, "torrents said", out.Seeding, "Torrent files must stay, so those folders are only listed.", on)
+	mustContain(t, "expired originals", out.Expired, `class="bad" id="qexp"`, "3 older originals (120 GB) may be deleted at once.")
+	mustContain(t, "no undo", out.NoTime, "Originals are deleted at once and cannot come back.")
+	mustNotContain(t, "no undo", out.NoTime, "Undo lasts")
+	mustContain(t, "no folder can", out.Blocked, `value="yes"  disabled`, "Your folders cannot replace files.", "no &lt;room&gt;")
+	mustContain(t, "the same yes answers the torrents", out.Again, "Do torrents download", on)
+	mustContain(t, "one folder cannot", out.Some, "1 folder will only be listed", on)
+	mustContain(t, "no", out.No, `value="no" checked`, on)
+	mustNotContain(t, "no", out.No, "torrents", "older original")
+	mustContain(t, "already saved", out.Same, off)
+	mustContain(t, "not the owner", out.Reader, "Only the owner changes settings", off)
+	mustContain(t, "unread", out.Unread, "could not be read")
+	mustNotContain(t, "unread", out.Unread, "<input", "<button")
 }
 
-// "Allow test fixes" sends the report, the device and the films picked, and
-// nothing that loses something; a refusal is said and leads to a fresh card.
-func TestUIConsentRequest(t *testing.T) {
+// Saving sends the answer with what the person was shown; a refusal is said in place, the question is
+// read again, and nothing moves on.
+func TestUIQuestionSaves(t *testing.T) {
 	var out struct {
-		Sent           []map[string]any
-		Again, Allowed int
-		Msg, Busy      string
+		Sent  []map[string]any
+		Saved int
+		Msg   string
 	}
 	runUI(t, `
-const el = {ffallow: {disabled: false}, ffstay: {}}, bad = Object.assign({}, FF().films[0], {kind: 'x', item_id: 'z', needs_approval: true});
-Object.defineProperty(globalThis, 'document', {value: {querySelector: q => el[q.slice(1)] || null, querySelectorAll: () => [], getElementById: () => null}});
-out = {Sent: [], Again: 0, Allowed: 0};
-let refuse = false;
-globalThis.fetch = async (u, o) => { out.Sent.push(JSON.parse(o.body)); return new Response(JSON.stringify(refuse ? {error: 'report_changed', message: 'there is a newer report'} : {fixes: []}), {status: refuse ? 409 : 200, headers: {'Content-Type': 'application/json'}}); };
-const ff = FF(); ff.films.push(bad); FFPICK = {dv_p7_to_p81: 'b'};
-const go = async () => { el.ffallow = {disabled: false}; wireConsent(ff, {}, () => { out.Again++; }, () => { out.Allowed++; }, () => {}); const p = el.ffallow.onclick(); out.Busy = el.ffallow.textContent; await p; };
-await go(); refuse = true; await go(); out.Msg = FFMSG;
+const btn = {}, box = {innerHTML: '', querySelectorAll: () => [], querySelector: s => s === '#qsave' ? btn : null};
+out = {Sent: [], Saved: 0}; let refuse = false;
+const view = n => ({answer: '', undo_days: 14, libraries: [{root: '/a'}], ask_torrents: true, expired: {count: n, bytes: 1e9}});
+globalThis.fetch = async (u, o) => { const put = o && o.method === 'PUT'; if (put) out.Sent.push(JSON.parse(o.body)); return new Response(JSON.stringify(put && refuse ? {error: 'expired_originals', message: 'more <are> due'} : view(5)), {status: put && refuse ? 409 : 200, headers: {'Content-Type': 'application/json'}}); };
+const ask = (pick, torrents) => { QA = {pick, torrents, msg: ''}; askQuestion(box, view(2), {}, () => { out.Saved++; }); return btn.onclick(); };
+await ask('yes', 'no'); await ask('no', ''); refuse = true; await ask('yes', 'no'); out.Msg = box.innerHTML;
 `, &out)
-	if len(out.Sent) != 2 || out.Allowed != 1 || out.Again != 1 || !strings.Contains(out.Msg, "Nothing was allowed. there is a newer report") {
-		t.Fatalf("%+v", out)
+	b, _ := json.Marshal(out.Sent)
+	if want := `[{"answer":"yes","expired_shown":2,"torrents_in_library":false},{"answer":"no"},{"answer":"yes","expired_shown":2,"torrents_in_library":false}]`; string(b) != want {
+		t.Errorf("sent %s\nwant %s", b, want)
 	}
-	if out.Busy != "Saving…" {
-		t.Errorf("the button says %q while it saves", out.Busy)
+	if out.Saved != 2 {
+		t.Errorf("moved on %d times, want 2", out.Saved)
 	}
-	b, _ := json.Marshal(out.Sent[0])
-	if string(b) != `{"device_id":"d","films":["b"],"report_id":"r"}` {
-		t.Errorf("sent %s", b)
-	}
+	mustContain(t, "after a refusal", out.Msg, "more &lt;are&gt; due", "5 older originals")
 }
 
-// The first run's originals step preselects nothing, not even how or how long,
-// and every answer says it starts nothing; Settings shows what is saved.
-func TestUIOriginalsStepPreselectsNothing(t *testing.T) {
-	var out struct{ First, Answered, Settings, Step string }
+// A film's advanced choice in Settings preselects nothing the server did not save.
+func TestUIOriginalsChoiceShowsWhatIsSaved(t *testing.T) {
+	var out struct{ None, Saved string }
 	runUI(t, `
 const lib = o => Object.assign({id: 'l', root: '/library/films', preset: 'report_only', replace_enabled: true, originals: {choice: 'report_only', keep_original_days: 14}}, o);
-const yes = lib({shared_path: false, originals: {choice: 'replace', keep_original_days: 3, replace_when: 'at_once'}});
-out = {First: originalsChoiceHTML(lib(), [0, 3, 14], {first: true}), Answered: originalsChoiceHTML(yes, [0, 3, 14], {first: true}), Settings: originalsChoiceHTML(lib(), [0, 3, 14], {report: true}),
-  Step: wizOriginals({libs: [lib(), yes], o: {replace_enabled: true, suggested_keep_days: [0, 3, 14]}, done: [true, true, true, true, true, true]})};
+out = {None: originalsChoiceHTML(lib(), [0, 3, 14]), Saved: originalsChoiceHTML(lib({shared_path: false, originals: {choice: 'replace', keep_original_days: 3, replace_when: 'at_once'}}), [0, 3, 14])};
 `, &out)
-	mustNotContain(t, "the first run", out.First, " checked>", " checked >", " checked  >")
-	mustContain(t, "the first run", out.First, `<option value="" selected>Not answered</option>`, "delete at once", "3 days", "14 days", "Nothing is deleted yet:")
-	if n := strings.Count(out.First, "This answer starts nothing yet."); n != 2 {
-		t.Errorf("%d of the two answers say they start nothing", n)
-	}
-	if n := strings.Count(strings.ReplaceAll(out.Answered, " checked >", " checked>"), " checked>"); n != 3 {
-		t.Errorf("a saved answer is not shown (%d checked):\n%s", n, out.Answered)
-	}
-	mustNotContain(t, "Settings", out.Settings, "starts nothing yet", "Nothing is deleted yet")
-	mustContain(t, "the step", out.Step, "Your answer allows nothing yet.", "1 library without an answer only reports.", `href="#/setup?s=6">Continue →`)
-	mustContain(t, "app.js", readUI(t), "say('bad small', 'Choose when to replace.')", "'Choose keep both or replace first.'")
+	mustContain(t, "report only", out.None, `<option value="" selected>Not answered</option>`, "delete at once", "3 days", "14 days")
+	mustNotContain(t, "report only", out.None, `value="replace" checked`)
+	mustContain(t, "replace", out.Saved, `value="replace" checked`)
+	mustContain(t, "app.js", readUI(t), "say('bad small', 'Choose when to replace.')")
 }
 
 func readUI(t *testing.T) string {
@@ -237,89 +271,6 @@ func readUI(t *testing.T) string {
 	s := srv("")
 	defer s.Close()
 	return get(t, s.URL, "/app.js")
-}
-
-// A media server just saved stays on its step, connected and named, before
-// Continue; the report step has Continue only, with the space in its body.
-func TestUIWizardServerAndReportSteps(t *testing.T) {
-	var out struct{ Before, After, Report, Unknown string }
-	runUI(t, `
-const st = {probes: [], roots: ['/library'], done: [true, true]};
-WIZCONN = 'Home <10>'; out = {After: wizServer(st)}; WIZCONN = '';
-const ms = S.settings.media_server; S.settings.media_server = {source: 'none'}; out.Before = wizServer({probes: [], done: [true, false]}); S.settings.media_server = ms;
-const rep = {summary: {files: 1}, profile: {name: 'TV'}, results: [{verdict: 'will_not_direct_play', file: {source_id: 'a', title: 'A', path: '/library/a.mkv', size: 20e9}, findings: [{code: 'dv_profile_7', remedy: 'lossless', action: 'dv_p7_to_p81', reason: 'x'}]}]};
-const free = [{root: '/library', free_bytes: 500e9, allowed_presets: []}];
-out.Report = wizReport({rep, roots: ['/library'], probes: free, work: {settings: {library_free_floor_bytes: 50e9}}}); out.Unknown = wizReport({rep, roots: ['/library'], probes: [], work: null});
-`, &out)
-	mustContain(t, "after a save", out.After, "<b>✓ Connected</b> to Home &lt;10&gt;.", "Continue →", `role="status"`)
-	mustNotContain(t, "before a save", out.Before, "✓ Connected", "Continue →")
-	mustContain(t, "the report", out.Report, "A fixed copy of this film needs about", ">35 GB</b>", ">500 GB</b> is free; 50 GB must stay free", "Continue →")
-	mustContain(t, "space not known", out.Unknown, "How much is free is not known.")
-	mustNotContain(t, "the report", out.Report, "<button", "Stop here", "report only")
-}
-
-// The alert step: one channel at a time, always skippable, reached only after
-// "allow"; the messages it switches on are added to those already on.
-func TestUIAlertStep(t *testing.T) {
-	js := readUI(t)
-	mustContain(t, "wizardState", slice(t, js, "async function wizardState() {", "\n}\n"), "!!(first || {}).allowed, false];")
-	step := slice(t, js, "async function wizAlert(st) {", "\n}\n")
-	mustContain(t, "wizAlert", step, "Skip — open Home", "Bot token from @BotFather", "Needed for a webhook", "secretInput('walurl', 'Address', w.url_set)")
-	mustContain(t, "wireWizAlert", slice(t, js, "function wireWizAlert(v, st) {", "\n}\n"),
-		"new Set([...(st.ns.events || []), 'job_done', 'job_failed'])", "Saved, but the test message did not arrive: ", "skip.onclick = () => leaveSetup('allowed');")
-	var out []string
-	runUI(t, `out = [alertOn({webhook: {enabled: true, url_set: true}}, []), alertOn({webhook: {enabled: true, url_set: true}, external_base_url: 'https://dpd.example'}, []), alertOn({telegram: {enabled: true}}, []), alertOn({telegram: {enabled: true}}, [{}]), alertOn(null, null)];`, &out)
-	if strings.Join(out, "|") != "|your webhook||Telegram|" {
-		t.Errorf("channels said to be on: %q", out)
-	}
-}
-
-// Radarr and Sonarr are offered only once a library replaces originals and
-// neither is connected, and never again after "Not now".
-func TestUIArrPrompt(t *testing.T) {
-	var out []bool
-	runUI(t, `
-const c = (preset, arr) => ({conns: {arr}, libraries: [{settings: {preset}}]});
-out = [c('wait_for_one_link', []), c('replace_keep_seeding', []), c('side_by_side', []), c('wait_for_one_link', [{kind: 'radarr'}]), {libraries: []}].map(x => arrPromptHTML(x) !== '');
-store.set(ARRPROMPT_KEY, 'hidden'); out.push(arrPromptHTML(c('wait_for_one_link', [])) !== '');
-`, &out)
-	want := []bool{true, true, false, false, false, false}
-	for i := range want {
-		if i >= len(out) || out[i] != want[i] {
-			t.Fatalf("shown %v, want %v", out, want)
-		}
-	}
-}
-
-// While films are read the consent card names the film, and it draws itself
-// anew once a read gives a test film; with nothing being read it leaves the
-// button alone.
-func TestUIConsentCardFollowsTheReading(t *testing.T) {
-	var out struct {
-		Text   string
-		Turns  []bool
-		Hidden bool
-		Idle   bool
-	}
-	runUI(t, `
-const msg = {innerHTML: ''}, rd = {classList: {add: c => { rd.hidden = c === 'hide'; }}}, seen = {done: -1, was: false};
-const file = (state, id) => ({state, source_id: id});
-let now, films = true;
-api = async p => p.startsWith('/first-fix') ? FF(films ? {} : {films: []}) : now;
-const look = async (running, ...a) => { now = {worker: running ? {on: true, running: {title: running, since: '2026-12-23T01:00:00Z'}} : {on: true}, analyses: a}; return readingTurn(seen, rd, msg); };
-const turns = [await look('Film <A>', file('running', 'a'), file('queued', 'b'), file('refused', 'c'))], text = msg.innerHTML;
-films = false; turns.push(await look('Film B', file('done', 'a'), file('running', 'b'), file('queued', 'd'), file('refused', 'c')));
-films = true; turns.push(await look('Film D', file('done', 'a'), file('done', 'b'), file('running', 'd'), file('refused', 'c')));
-turns.push(await look('', file('done', 'a'), file('done', 'b'), file('done', 'd')));
-now = {worker: {on: true}, analyses: [file('refused', 'c')]};
-out = {Text: text, Turns: turns, Hidden: !!rd.hidden, Idle: await readingTurn({done: -1, was: false}, rd, msg)};`, &out)
-	if !strings.Contains(out.Text, "Reading <b>Film &lt;A&gt;</b>") || !strings.Contains(out.Text, "2 films left") || !out.Hidden {
-		t.Errorf("%+v", out)
-	}
-	// Not at the first look, not for a read that gave no test film, then for one that did and at the end.
-	if want := []bool{false, false, true, true}; !slices.Equal(out.Turns, want) || out.Idle {
-		t.Errorf("drawn anew %v, want %v; with nothing read %v", out.Turns, want, out.Idle)
-	}
 }
 
 func TestWholeReportReadsTheSmallestOfEachKindFirst(t *testing.T) {
@@ -338,44 +289,29 @@ func TestWholeReportReadsTheSmallestOfEachKindFirst(t *testing.T) {
 }
 
 // What a purge run deletes is counted with the replaced originals in it, and a
-// purge consent that waits for the consent card is never shown as on.
+// purge consent that is not in force yet is never shown as on.
 func TestUIPurgeNeverHidesAnOriginal(t *testing.T) {
 	var out struct {
 		N, Orig                   int
 		On, Waits, OnLib, WaitLib string
-		Part, Keep, Clean, Old    string
-		NoPurge, Remux, Convert   string
-		Ways                      string
+		Part, Ways                string
 	}
 	runUI(t, `
 const e = purgeEligible([{state: 'eligible', kind: 'held_original', size: 4e10}, {state: 'eligible', kind: 'undone_copy', size: 1}, {state: 'waiting', kind: 'held_original', size: 1}]);
 const lib = w => ({id: 'l', root: '/library/films', delete_waits: w, originals: {auto_purge: true}, settings: {preset: 'wait_for_one_link', retention_days: 3, auto_purge: true}});
 out = {N: e.n, Orig: e.orig, On: autoPurgeHTML({libraries: [lib(false)]}), Waits: autoPurgeHTML({libraries: [lib(true)]}), OnLib: retentionHTML(lib(false)), WaitLib: retentionHTML(lib(true)),
-  Part: retentionHTML(Object.assign(lib(true), {undone_copies_purge: true})), Keep: ffOriginalHTML({root: '/a', choice: 'keep_both', answered: true, delete_waits: true, keep_original_days: 3}),
-  Clean: ffOriginalHTML({root: '/a', choice: 'keep_both', answered: true}), Old: ffOriginalHTML({root: '/a', choice: 'report_only', answered: false, delete_waits: true, keep_original_days: 0}),
-  NoPurge: ffOriginalHTML({root: '/a', choice: 'replace', answered: true, keep_original_days: 3, replace_when: 'per_film', auto_purge: false, delete_waits: false}),
-  Ways: replaceWaysHTML({id: 'l'}), Remux: ffFilmHTML(ffFilms({films: [{kind: 'remux_to_mkv', item_id: 'a', title: 'A', size_bytes: 1, fits: true}]})[0], 0),
-  Convert: ffFilmHTML(ffFilms({films: [{kind: 'dv_p7_to_p81', item_id: 'a', title: 'A', size_bytes: 1, fits: true}]})[0], 0)};
+  Part: retentionHTML(Object.assign(lib(true), {undone_copies_purge: true})), Ways: replaceWaysHTML({id: 'l'})};
 `, &out)
 	if out.N != 2 || out.Orig != 1 {
 		t.Errorf("%d names, %d originals", out.N, out.Orig)
 	}
 	mustContain(t, "Cleanup", out.On, `">on</span>`)
-	mustContain(t, "Cleanup, waiting", out.Waits, "<b>waits</b>", "until you allow the test fixes")
+	mustContain(t, "Cleanup, waiting", out.Waits, "<b>waits</b>")
 	mustNotContain(t, "Cleanup, waiting", out.Waits, `">on</span>`)
 	mustContain(t, "the library", out.OnLib, "<b>on</b>")
-	mustContain(t, "the library, waiting", out.WaitLib, "<b>waits</b>")
+	mustContain(t, "the library, waiting", out.WaitLib, "<b>waits</b>", "apart from an original you asked to delete that could not go at once")
 	mustNotContain(t, "the library, waiting", out.WaitLib, "<b>on</b>")
 	mustContain(t, "undone copies go already", out.Part, "<b>on for copies you undid</b>; replaced originals wait")
-	mustContain(t, "keep both with a purge consent", out.Keep, "is not deleted.", "a copy you undid here is deleted by itself 3 days after the undo")
-	mustNotContain(t, "keep both with a purge consent", out.Keep, "Nothing is deleted")
-	mustContain(t, "keep both", out.Clean, "Nothing is deleted.")
-	mustContain(t, "not answered, with a purge consent", out.Old, "soon after the undo")
-	mustContain(t, "the library, waiting", out.WaitLib, "apart from an original you asked to delete that could not go at once")
 	mustNotContain(t, "undone copies go already", out.Part, "apart from")
-	mustContain(t, "replace without the purge consent", out.NoPurge, "kept hidden until you delete it")
-	mustNotContain(t, "replace without the purge consent", out.NoPurge, "deleted by itself")
 	mustContain(t, "when to replace", out.Ways, "Seeding has ended when the torrent is stopped or removed", "gone from your download folder")
-	mustContain(t, "a remux test film", out.Remux, "stays beside the original, which is not replaced or deleted")
-	mustNotContain(t, "a converted test film", out.Convert, "stays beside the original")
 }

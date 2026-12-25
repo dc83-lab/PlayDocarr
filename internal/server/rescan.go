@@ -69,7 +69,7 @@ func (s *Server) RescanAfter(ctx context.Context, ask fixqueue.RescanAsk) *fixqu
 	if conn == nil || !conn.RescanAfterFix || conn.Kind != e.Kind {
 		return nil
 	}
-	pm, err := conn.ArrPathMap()
+	pm, err := s.arrPathMap(*conn)
 	if err != nil {
 		s.RecordConnectionCheck(conn.ID, err, CodeBadPathMap)
 		return &fixqueue.ArrRescan{Event: ask.Event, At: s.now(), Connection: conn.ID, Kind: conn.Kind, Name: conn.Name,

@@ -2,7 +2,6 @@ package server
 
 import (
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/dc83-lab/playdocarr/internal/diagnose"
@@ -12,50 +11,14 @@ import (
 	"github.com/dc83-lab/playdocarr/internal/plex"
 )
 
-// The first run asks about the forecast once, between the device and the
-// report: Yes or Not now, saved through the API; the server's answered flag,
-// not the browser, remembers that it was asked.
-func TestUIFirstRunForecastQuestion(t *testing.T) {
-	s := srv("")
-	defer s.Close()
-	js := get(t, s.URL, "/app.js")
-	// The words of the decision, once in the page: both places read the same two constants.
-	mustContain(t, "app.js", js,
-		"const FORECAST_QUESTION = 'Ask Jellyfin how each file would play on your player?';",
-		`const FORECAST_ABOUT = "The service asks Jellyfin's own dry run, inside the work window, one question every few seconds; no film is streamed. `+
-			`It is the stronger evidence: with it on, a fix for a player waits for Jellyfin's answer or for the film being played there.";`,
-		"const WIZARD = [wizSignIn, wizServer, wizDevice, wizForecast, wizReport, wizOriginals, wizConsent, wizAlert];",
-		"3: wireWizForecast,")
-	mustContain(t, "wizardState", slice(t, js, "async function wizardState() {", "\n}\n"),
-		"api('/settings/forecast')",
-		"const forecastDone = !fc || fc.answered || !!forecastLocked(fc);")
-	step := slice(t, js, "function wizForecast(st) {", "\n}\n")
-	mustContain(t, "wizForecast", step,
-		"<h2>${FORECAST_QUESTION}</h2>", "${FORECAST_ABOUT}",
-		`<button id="wfcyes">Yes</button><button id="wfcno" class="outline strong">Not now</button>`,
-		`<a href="#/settings?a=s-forecast">Settings → Fixing</a> changes it at any time.`,
-		// Another server: skipped, with the reason. The environment: the value in force, no buttons.
-		`if (noDryRun()) return h + `+"`"+`<div class="small" id="wfcskip">Skipped. ${locked}</div>${next}`+"`;",
-		`if (locked) return h + `+"`"+`<div class="small" id="wfcenv" style="margin-top:8px"><b>${fc.enabled ? 'On' : 'Off'}.</b> ${locked}</div>${next}`+"`;")
-	if strings.Index(step, `id="wfcyes"`) < strings.Index(step, `id="wfcenv"`) {
-		t.Error("the buttons are drawn before the environment is looked at")
-	}
-	mustContain(t, "wireWizForecast", slice(t, js, "function wireWizForecast() {", "\n}\n"),
-		"try { await api('/settings/forecast', {method: 'PUT', json: {enabled}}); wizardNext(); }",
-		"yes.onclick = () => answer(true);", "no.onclick = () => answer(false);",
-		"msg.textContent = e.message; yes.disabled = no.disabled = false;")
-	// The wizard passes over a question nobody can answer here; the report step says it did, and why.
-	mustContain(t, "app.js", js, "The forecast question was skipped. ${why}", "<h2>Here is what we found</h2>${forecastNote(st.fc)}")
-}
-
-// Settings → Fixing has the same switch in the same words: the owner saves it
+// Settings → Schedule & storage has the same switch in the same words: the owner saves it
 // on its own; fixed by the environment it is read-only, with the variable named.
 func TestUISettingsForecastSwitch(t *testing.T) {
 	s := srv("")
 	defer s.Close()
 	js := get(t, s.URL, "/app.js")
 	mustContain(t, "Settings", slice(t, js, "screens.settings = async v => {", "\n};\n"),
-		"api('/settings/forecast')", "${forecastHTML(val(fcR))}${fixTypesHTML()}</section>", "wireForecast();")
+		"api('/settings/forecast')", "forecastHTML(val(fcR)) + fixTypesHTML()", "wireForecast();")
 	mustContain(t, "forecastHTML", slice(t, js, "function forecastHTML(fc) {", "\n}\n"),
 		`<div id="s-forecast">`,
 		"const off = forecastLocked(fc) || settingsOff();",

@@ -45,7 +45,7 @@ How to install, configure and run PlayDocarr. What the screens mean: [user guide
   the report and Devices show it in one line.
 - Disk: the database is small; analysis scratch needs a few MB per file; a fix needs free scratch
   space of 1.75 × the file's size and the copy's size on the library disk above the floor.
-  **The space factor** (Settings → Fixing, `scratch_reserve_factor`, 1–10, default 1.75) is what a
+  **The space factor** (Settings → Schedule & storage, `scratch_reserve_factor`, 1–10, default 1.75) is what a
   fix must find free, as a multiple of the original, where scratch and the library share a
   filesystem. The service also measures what each fix really used (scratch and beside the original,
   at its peak) and, once 3 fixes of the same recipe have finished, checks with 1.1 × the largest
@@ -77,7 +77,7 @@ How to install, configure and run PlayDocarr. What the screens mean: [user guide
 
 ## Run with Docker
 The published image is `ghcr.io/dc83-lab/playdocarr` (amd64 and arm64); a version tag
-such as `:1.1.0` lets you choose when to upgrade. A `compose.yaml` example is in the
+such as `:1.2.0` lets you choose when to upgrade. A `compose.yaml` example is in the
 [README](../README.md#quick-start).
 ```
 docker run -d --name playdocarr --restart unless-stopped \
@@ -120,7 +120,7 @@ container as the user and group that own the library: `--user 1000:1000` (Compos
 Fix hours and breaks are read on the server's clock in the zone `TZ` names (`TZ=Europe/Paris`).
 The image's default is UTC, and the zone data is built into the binary, so any IANA name works
 without zone files in the container. An unknown name is logged at start and UTC is used.
-*Settings → Fixing* shows the server's current time and zone next to the fix hours.
+*Settings → Schedule & storage* shows the server's current time and zone next to the fix hours.
 
 ### The probe folder in every library root
 At each start, and when you press *Check again* in Settings, the service creates one hidden
@@ -164,10 +164,10 @@ without a restart. `PLAYDOCARR_FORECAST` is the exception: set, it wins over the
 | `PLAYDOCARR_FIX` | `on` | `off` stops fixes. When on, nothing is written until the lossless consent is given and a library is set to side by side. |
 | `PLAYDOCARR_HDR10PLUS_FIX` | `on` | `off` stops the HDR10+ → HDR10 fix: a copy without the HDR10+ dynamic metadata, picture unchanged, for players that refuse HDR10+ but play HDR10. On by default since it direct-played on a real device (2026-12-07); the profile 7 fixes do not depend on it. A value other than `on`/`off` fails the start. While off, `GET /fixes` (`worker.remedies_off`), `GET /health` (`fixes.remedies_off`), the Activity screen and `playdocarr fixes` say so, and HDR10+ files are not read for analysis. The same holds while `hdr10plus_tool` is missing. In both cases reports show the HDR10+ finding as report only (the fix cannot run on this server now), agents and plans are not offered it and never wait for its analysis, and a named analysis or fix request is refused `remedy_off` with the reason; the stored report is unchanged, so turning the fix back on offers it again. |
 | `PLAYDOCARR_HDR10PLUS_TOOL` | `hdr10plus_tool` on `PATH` | The HDR10+ fix's tool. Optional: without it only that fix is off (code `tools_missing`), and the start log says so. |
-| `PLAYDOCARR_REMUX_FIX` | `on` | `off` stops the remux to MKV: every stream copied bit for bit into a Matroska copy beside the original, for a file whose only stop is its file type on a profile that lists `mkv`. On by default since its copy direct-played on a real device where the original did not. Always side by side, never a replace, whatever the library's originals choice. A value other than `on`/`off` fails the start. While off, `GET /fixes` (`worker.remedies_off`, code `switched_off`), `GET /health` (`fixes.remedies_off`), Settings → Fixing, the Activity screen and `playdocarr fixes` say so, files are not read for a `remux` analysis (one queued before a restart fails with the reason instead), and every report — saved before or after — shows the file type finding as report only, so no recommendation, plan, dry run or agent answer offers or waits for the remux. |
-| `PLAYDOCARR_AUDIO_FIX` | `on` | `off` stops the added compatible audio track (remedy `add_eac3_track`, plan class `additive`): every stream copied bit for bit into a Matroska copy beside the original, plus one E-AC-3 track made from its DTS or TrueHD track and set as the default, for a Matroska file whose only stop is its sound on a profile that lists `eac3` and `mkv`. On by default (owner 2026-12-12): nothing runs before a person approves a library for added tracks, and that approval is off by default. Also needs ffmpeg's `eac3` encoder (else code `tools_missing`) and a library whose owner set *Add compatible audio tracks* (`add_audio_tracks`; else refusal `library_not_approved`), which covers every film in it. Always side by side, never a replace. A value other than `on`/`off` fails the start. While off, `GET /fixes` (`worker.remedies_off`, code `switched_off`), `GET /health`, Settings → Fixing, the Activity screen and `playdocarr fixes` say so, files are not read for an `audio` analysis, and every report shows the audio finding as report only. |
-| `PLAYDOCARR_SRT_FIX` | `off` | `on` runs the SRT sidecar (remedy `srt_sidecar`, plan class `lossy`): an SRT file made by ffmpeg from the film's ASS/SSA subtitle track and written beside the film as `<film>.<language>[.forced].srt`, for a film whose subtitle track shown by default is in a format the profile lists under `subtitle_burn_in`, or one the media server converted for its subtitle format: then from the track that playback had on, or the one the owner picked. Such a film is report only when another track could have caused the conversion and neither the playback nor a pick says which. Plex gives no transcode reasons, so there only the track shown by default counts. Lossy — the styling goes, the text and timing stay — so each film needs a person's approval. The film is not touched; an existing file of that name is refused, never written over. Off by default until it has been checked on a real device. A value other than `on`/`off` fails the start. While off, `GET /fixes` (`worker.remedies_off`, code `switched_off`), `GET /health`, Settings → Fixing, the Activity screen and `playdocarr fixes` say so, files are not read for a `subtitle` analysis, and every report shows the subtitle finding as report only. |
-| `PLAYDOCARR_FORECAST` | — (the setting decides) | Whether the service asks Jellyfin's dry run, inside the work window, how files would play on a player whose app sent its device report. No stream is opened. Not set: the stored setting decides — off until the owner turns it on in the first run, in Settings → Fixing or with `PUT /api/v1/settings/forecast` `{"enabled": true}`; it applies without a restart. `on` or `off` here fixes the value: the page shows the switch read-only and names the variable, and the `PUT` is refused with 409 `set_by_environment`. `GET /api/v1/settings/forecast` and `playdocarr forecast status` say which of the two decided. With it on, a fix for a player waits for Jellyfin's answer or for the film being played there. A value other than `on`/`off` fails the start. |
+| `PLAYDOCARR_REMUX_FIX` | `on` | `off` stops the remux to MKV: every stream copied bit for bit into a Matroska copy beside the original, for a file whose only stop is its file type on a profile that lists `mkv`. On by default since its copy direct-played on a real device where the original did not. Always side by side, never a replace, whatever the library's originals choice. A value other than `on`/`off` fails the start. While off, `GET /fixes` (`worker.remedies_off`, code `switched_off`), `GET /health` (`fixes.remedies_off`), Settings → Schedule & storage, the Activity screen and `playdocarr fixes` say so, files are not read for a `remux` analysis (one queued before a restart fails with the reason instead), and every report — saved before or after — shows the file type finding as report only, so no recommendation, plan, dry run or agent answer offers or waits for the remux. |
+| `PLAYDOCARR_AUDIO_FIX` | `on` | `off` stops the added compatible audio track (remedy `add_eac3_track`, plan class `additive`): every stream copied bit for bit into a Matroska copy beside the original, plus one E-AC-3 track made from its DTS or TrueHD track and set as the default, for a Matroska file whose only stop is its sound on a profile that lists `eac3` and `mkv`. On by default (owner 2026-12-12): nothing runs before a person approves a library for added tracks, and that approval is off by default. Also needs ffmpeg's `eac3` encoder (else code `tools_missing`) and a library whose owner set *Add compatible audio tracks* (`add_audio_tracks`; else refusal `library_not_approved`), which covers every film in it. Always side by side, never a replace. A value other than `on`/`off` fails the start. While off, `GET /fixes` (`worker.remedies_off`, code `switched_off`), `GET /health`, Settings → Schedule & storage, the Activity screen and `playdocarr fixes` say so, files are not read for an `audio` analysis, and every report shows the audio finding as report only. |
+| `PLAYDOCARR_SRT_FIX` | `off` | `on` runs the SRT sidecar (remedy `srt_sidecar`, plan class `lossy`): an SRT file made by ffmpeg from the film's ASS/SSA subtitle track and written beside the film as `<film>.<language>[.forced].srt`, for a film whose subtitle track shown by default is in a format the profile lists under `subtitle_burn_in`, or one the media server converted for its subtitle format: then from the track that playback had on, or the one the owner picked. Such a film is report only when another track could have caused the conversion and neither the playback nor a pick says which. Plex gives no transcode reasons, so there only the track shown by default counts. Lossy — the styling goes, the text and timing stay — so each film needs a person's approval. The film is not touched; an existing file of that name is refused, never written over. Off by default until it has been checked on a real device. A value other than `on`/`off` fails the start. While off, `GET /fixes` (`worker.remedies_off`, code `switched_off`), `GET /health`, Settings → Schedule & storage, the Activity screen and `playdocarr fixes` say so, files are not read for a `subtitle` analysis, and every report shows the subtitle finding as report only. |
+| `PLAYDOCARR_FORECAST` | — (the setting decides) | Whether the service asks Jellyfin's dry run, inside the work window, how files would play on a player whose app sent its device report. No stream is opened. Not set: the stored setting decides — off until the owner turns it on in Settings → Schedule & storage or with `PUT /api/v1/settings/forecast` `{"enabled": true}`; it applies without a restart. `on` or `off` here fixes the value: the page shows the switch read-only and names the variable, and the `PUT` is refused with 409 `set_by_environment`. `GET /api/v1/settings/forecast` and `playdocarr forecast status` say which of the two decided. With it on, a fix for a player waits for Jellyfin's answer or for the film being played there. A value other than `on`/`off` fails the start. |
 | `PLAYDOCARR_FORECAST_EVERY` | `5s` | Least time between two such questions; minimum `1s`. |
 | `PLAYDOCARR_ALLOW_UNTESTED_SERVER` | `off` | `on` lets fixes run against a media-server version this release was not tested with ([Tested media-server versions](#tested-media-server-versions)). Off, such a server gets reports, file analysis and forecasts, and every fix is refused with `server_version_untested`. |
 | `PLAYDOCARR_SCRATCH_DIR` | `<data>/scratch` | Temporary files of analysis and fixes. Never inside a library root. |
@@ -186,7 +186,7 @@ agent, a Telegram button), and each queued fix again right before it starts, so 
 while fixes wait holds the queue (`GET /fixes` → `worker.waiting.reason` `server_version_untested`)
 instead of running them. Nothing queued is dropped; the queue goes on once the version is tested or
 allowed. The version is asked of the server each time; if it does not answer, the one it said last
-decides. Settings → Media server and `GET /settings` (`media_server.version`, `version_tested`,
+decides. Settings → Connections and `GET /settings` (`media_server.version`, `version_tested`,
 `tested_versions`, `untested_allowed`) show it, and Home says it in one line.
 
 `PLAYDOCARR_ALLOW_UNTESTED_SERVER=on` lets fixes run anyway. What that risks: a fix's checks prove the copy
@@ -214,7 +214,7 @@ port is needed** for them:
   before they replace their originals, and waits that ended, as one batched message (titles only;
   the torrent name only with paths allowed). `seeding` concerns only libraries that replace originals film by film;
   `GET /api/v1/seeding` (read role; the torrent name only for the owner) and `playdocarr seeding` list the
-  same waits, Home shows them as a card, and the agent `status`
+  same waits, and the agent `status`
   counts them. `arr_warning`, decisions and the test are always sent.
 - **Radarr and Sonarr** (optional, Settings → Connections): with every report the service reads,
   in the background, which library files each instance manages (Radarr `GET /api/v3/movie`,
@@ -269,7 +269,8 @@ port is needed** for them:
   even while another link to the file exists); (2) with no import record (a manual import, pruned
   history), a torrent holding a file of the same name and size can only hold, never release;
   (3) otherwise the link count, as without connectors. A connector that does not answer is
-  "not known", never "not seeding": the next signal decides and the page names the failure. The
+  "not known", never "not seeding": the next signal can still hold, but while qBittorrent cannot be
+  read one link releases nothing, and the page names the failure. The
   replace after seeding (`wait for one link`) still needs two quiet scans in a row; a film that is
   not seeding when its fix starts is replaced at once, on one such answer; the originals
   list and the fix say which signal held the original. Without qBittorrent nothing changes.
@@ -427,6 +428,8 @@ notifications; it never delays a shutdown for them.
   - the library's retention days have passed since the exchange, as the journal recorded it
     (`exchanged_at`; on a pool's disk, since the pool was seen to serve the copy); a replace with no
     recorded time is left to a person;
+  - the owner has not answered *No* to replacing files since, or the library was set to replace again;
+    a person's own run waits too, only *Delete original* on one film goes on;
   - the kind of fix is confirmed on the fix's device and its bound player app, at the recipe's
     current revision (`playdocarr device kinds`);
   - this very copy was seen playing directly on that device since it took the film's name
@@ -754,7 +757,7 @@ paths become `<path>`, IP addresses `<ip>`, URLs `scheme://<host>`, the configur
 Decision: `docs/decisions/2026-12-11-share-results-person-sent.md`. The person sends the report;
 the service opens no outbound connection for it and never calls the GitHub API.
 
-**On an instance.** Off until the owner answers yes (as set-up ends, or Settings → *Share
+**On an instance.** Off until the owner answers yes (Settings → *Share
 results*). The setting is the database key `share.prepare` (`on`, `off`, or empty while never
 answered); no schema change. The report is built by allow-list from closed vocabularies
 (`internal/share/vocab.go`), never by redacting text, and is a different thing from the
@@ -765,7 +768,7 @@ report; with a forecast-ready player, the status below therefore asks the media 
 - `GET /api/v1/settings/sharing` (read) and `PUT` with `{"prepare": true|false}` (owner);
 - `GET /api/v1/share/report` (read): the JSON, `409` with a plain reason while the setting is off;
   `?download=1` serves it as an attachment; a report over 4 MiB, the most triage reads, is refused too;
-- `GET /api/v1/share/status` (read): whether Home should remind, how many results are new, the hash
+- `GET /api/v1/share/status` (read): whether there are results you have not seen, how many, the hash
   of that set, and the issue form's link per player (only the template, a title, profile id, app
   and app version as query values); `?report=1` adds the report they were built from, which is what
   the Settings page shows and its *Download* saves;
@@ -1069,7 +1072,8 @@ For a whole-plan or direct-queue canary no other batch is touched and a `regress
 to undo the copy; for a test of a kind the kind holds on the device in every open plan and a `wrong`
 decision asks what now (`wrong_decision` in the answer). `DELETE
 /api/v1/fixes/queue` (Stop) still ends every queued fix of every batch and the running one, but the
-queued fixes are now kept as `cancelled` instead of deleted. A fix record carries `canary_state`
+queued fixes are now kept as `cancelled` instead of deleted. After a yes to replacing files it also
+keeps anything new from starting by itself until *Continue* on Home (`POST /settings/replace/run`). A fix record carries `canary_state`
 (`waiting`, `passed`, `failed`), `canary_by` and `plan_id`.
 
 **Playback and a test copy** (`PLAYDOCARR_WATCH_PLAYBACK=on`, the default) **prompts and records; it never
@@ -1121,7 +1125,7 @@ A recipe revision change makes old records not count, so the next plan tests the
 **Decision notifications.** Each decision that opens sends one event, kind `decision_<kind>`,
 `id` = the decision id, `link` = `<base URL>/#/decisions/<id>`. They go to every enabled channel regardless of the ticked event
 kinds. A webhook gets one only when the page's outside address is set (*Address of this page* in
-Settings → Connections → Notifications, an `http` or `https` address), since the link is its only answer route;
+Settings → Alerts, an `http` or `https` address), since the link is its only answer route;
 Telegram gets it either way, with the link when the address is set. The title carries the file's title, never its path or a failed fix's error text.
 Telegram text is sent without a parse mode (titles are not trusted markup).
 

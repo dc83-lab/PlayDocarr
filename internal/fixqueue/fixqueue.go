@@ -781,6 +781,10 @@ type Config struct {
 	// card, server/consentcard.go). nil: the consent in its settings covers
 	// everything the purge may remove.
 	PurgeConsent func(ps placement.Settings) PurgeConsent
+	// OriginalsPaused reports that the owner said no to replacing and a library
+	// with these settings follows it: no purge, a person's included, deletes
+	// an original held there. nil pauses none.
+	OriginalsPaused func(ps placement.Settings) bool
 	// AutoPurgeHold, when it returns a reason, holds every automatic purge:
 	// an earlier automatic run stopped at a conflict and a person has not
 	// answered it yet. nil holds nothing.
@@ -868,7 +872,7 @@ const (
 	WaitLimit     = "nightly_limit"    // the next file would pass tonight's rewrite limit
 	WaitSpace     = "no_space"         // no queued file fits above the free-space floor now
 	WaitCanary    = "canary"           // every queued file waits on its batch's canary
-	WaitOtherWork = "other_work"       // file analysis holds the disk
+	WaitOtherWork = "other_work"       // file analysis, or the look at the film replaced last, has the disk
 	WaitSettings  = "settings_invalid" // the work settings cannot be read
 	WaitStore     = "store_error"      // a finished fix could not be saved yet
 	WaitReplay    = "journal_replay"   // placements an earlier run left unfinished are being finished

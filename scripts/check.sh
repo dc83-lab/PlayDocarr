@@ -17,6 +17,7 @@ GOOS=linux go vet ./...
 # The filesystem acceptance suite (scripts/acceptance-local.sh runs it) must at least compile.
 GOOS=linux go vet -tags acceptance ./internal/swap ./internal/fixqueue
 go test ./...
+scripts/ui-budgets.sh
 # The file-safety tests exist only on Linux; PLAYDOCARR_SKIP_LINUX=1 skips them where
 # there is no Docker, and then this check says so instead of claiming health. On Linux (CI) the
 # `go test` above already ran them, so they do not run twice.

@@ -5,13 +5,11 @@ when the answer is no, proposes the least lossy fix. This guide walks the web pa
 screen. Installing it: [operator guide](operator-guide.md).
 
 ## First run
-The first time the owner opens the page with no media server connected, it opens **Set up**
-(`#/setup`): seven steps in a row at the top, each saved on the server as you go. Leave at any step
-— **Set up later**, or close the tab — and the server simply reports: no library allows a copy
-until you answer for it. Home then shows *Continue set-up →*, which opens the first step not done,
-from any browser.
+The first time the owner opens the page with no media server connected, it opens **Set up**: four
+screens, each saved on the server as you go. Close the tab at any point and the service simply
+reports; the next visit opens the first screen not done, from any browser.
 
-0. **Sign in.** When the service listens on loopback only (`PLAYDOCARR_LISTEN=127.0.0.1:…`, not the
+1. **Account.** When the service listens on loopback only (`PLAYDOCARR_LISTEN=127.0.0.1:…`, not the
    container's default `0.0.0.0:8787`) and no `PLAYDOCARR_API_TOKEN` is set, no sign-in is needed.
    Otherwise the first visit makes the **owner account**: the page asks for a name and a password
    (8 characters or more, twice), and you are signed in. It offers this for an hour after the
@@ -26,115 +24,90 @@ from any browser.
    address out of the sign-in for the rest of those ten minutes; the message says how long. If
    *Settings → System* says *The owner token (PLAYDOCARR_API_TOKEN) is short*, give it 24 or more random
    characters; the short one keeps working until you do.
-1. **Connect your media server.** Its kind (Jellyfin, Emby or Plex; Emby does not tell HDR10+
-   from HDR10, and the page says so once), its address and an API key (Jellyfin/Emby: dashboard →
-   API keys; Plex: the `X-Plex-Token` of your account, not the server's own token, which cannot see
-   what is playing). **Test and save** reads the server once; a refused pair saves nothing, and the
-   message says which of three things went wrong: nothing answered at the address (check the
-   address, the port, and that this service's container can reach that machine), the server
-   refused the key, or what answered is not that kind of media server (a wrong port or kind).
-   The key is never shown again. The step also lists the library folders this service may read,
-   and a **Tested setups** table: each media server, device and playback app a shipped profile
-   describes, and whether that profile is *Verified* (confirmed by a second, independent report, with
-   the date it was checked) or *Tested on one device*. Such a row is a forecast until playback on your
-   own device confirms it. The same table is on **Devices** and in the project README.
-2. **Name the device you watch on.** Pick a player (its name and profile are filled in), or
-   choose the profile from the catalogue yourself — no viewing history is needed. The list has
-   the players this service has seen playing and, on Jellyfin and Emby, every app that ever signed
-   in to the media server, newest first, marked *known to your server, not seen playing by this
-   service yet*; what such a player plays is learnt once something is watched on it. Plex keeps no
-   such list, so there only players seen playing are offered. Call the device what you call it
-   ("Living-room TV"); bind it to a player later on Devices.
-3. **Ask Jellyfin how each file would play on your player?** *Yes* or *Not now*; asked once, and off
-   until you say yes. The service asks Jellyfin's own dry run, inside the work window, one question
-   every few seconds; no film is streamed. It is the stronger evidence: with it on, a fix for a
-   player waits for Jellyfin's answer or for the film being played there. Jellyfin can be asked only
-   about a player whose app sent its device report (*Reading the app's device report*, below). The
-   question is skipped, and the next step says why, when the media server is Emby or Plex, which
-   have no dry run, or when `PLAYDOCARR_FORECAST` in the container settings already decides it. Change the
-   answer at any time in *Settings → Fixing*.
-4. **Here is what we found.** *Check my library* makes the first report: one read of the media
-   server, nothing changed. The step shows the verdicts and what the films need, and checks
-   whether the paths the media server names lie under your library folders. Only when they do not
-   does it ask for a path map: `PLAYDOCARR_PATH_MAP` in the container settings (`server_path=path_here`,
-   several separated by `;`), then a restart.
-5. **What happens to the original of a fixed film**, once per library: *Keep both* (the original
-   and the checked copy side by side), or *Replace* with how long the original is kept for undo (at
-   once, 3 days, 14 days or any number). Choosing replace is the consent that the original is then
-   deleted by itself, once every check passes; it counts only after you allow the test fixes. With *Replace* you also choose when films are replaced,
-   and answer whether a torrent client seeds straight from these files (below, *What happens to the
-   original*). *Not now* keeps a library report-only.
-6. **Allow the first test fixes?** The card names one film of each kind of fix that loses nothing
-   (another film can be picked), when it may start, the space it needs and what is free, and what
-   happens to the originals. The films must be read first: *Read the films* starts it, the smallest
-   film of each kind first, and the card fills in by itself. *Allow test fixes* gives the one-time
-   lossless consent and queues exactly these films; they do not wait for the fix hours, only until
-   nobody is watching. From then on replaced originals may be deleted under the rule you chose; the
-   original of a test film is never deleted before you answer how it played. *Stay with the report*
-   allows nothing. Films in a library you did not answer for are left out.
-7. **A message when a film is ready**, optional: Telegram or a webhook. Then **Home**.
+2. **Media server.** Its kind (Jellyfin, Emby or Plex; Emby does not tell HDR10+ from HDR10), its
+   address and an API key (Jellyfin/Emby: dashboard → API keys; Plex: the `X-Plex-Token` of your
+   account, not the server's own token, which cannot see what is playing). **Connect** reads the
+   server once; a refused pair saves nothing, and the message says which of three things went wrong:
+   nothing answered at the address (check the address, the port, and that this service's container
+   can reach that machine), the server refused the key, or what answered is not that kind of media
+   server. The key is never shown again.
+3. **Device.** Pick the player you watch on: those this service has seen playing and, on Jellyfin and
+   Emby, every app that ever signed in to the media server, newest first; or choose a TV profile
+   instead. No viewing history is needed. Plex keeps no such list, so there only players seen playing
+   are offered. You can bind the device to a player later on **Devices**.
+4. **Replace the files your TV can't play?** Yes or no; nothing is picked for you.
+   - **Yes, replace files.** One yes covers everything it needs: it is the consent to run fixes that
+     lose nothing, and to delete an original once its undo time is up and every check passes. The
+     service then goes on by itself: it checks the library, reads the files it must, and makes **one
+     test film** of each kind of fix. The test film's original stays until you say the copy played
+     right; only then do other films of that kind follow, during the fix hours, while nobody watches.
+     Lossy fixes always ask separately. Undo lasts 14 days (change it per library under *Show advanced*).
+   - **No, list only.** Nothing on disk is copied, moved or deleted. Originals already held for undo
+     stay: *deletion paused*.
+   - *Do torrents download straight into these folders?* appears only when the service cannot tell.
+     On yes those folders are only listed, because a torrent's file must stay as it is.
+   - A folder that cannot replace files safely is named with its reason and is only listed. When no
+     folder can, *Yes* is off and says why. On a mergerfs pool the pool's disk is used by itself.
+   - Before a renewed yes the page says how many older originals may be deleted at once.
 
-Radarr, Sonarr and qBittorrent are connected in *Settings*, if you use them (*Radarr, Sonarr and
-qBittorrent*, below). The fix hours are read on the server's clock, which *Settings → Fixing* shows
-with its zone (*Fix hours 01:00–07:00, server time now 00:41 Europe/Paris*); set `TZ` in the
-container settings if that zone is wrong. After set-up Home asks once whether to prepare shareable
-player results. The service never sends anything either way; see *Sharing what your players did*.
+When Radarr or Sonarr name your files by other paths, the service works out their path map by itself,
+checked on real files. The media server's own other paths it does not guess: then Home says
+*Your files were not found*, or *Your files can't be reached* when most films are missing at the right path or
+may not be read by the service's user, and Help says what to set (`PLAYDOCARR_PATH_MAP` in the container settings,
+`server_path=path_here`, several separated by `;`, then a restart).
+
+Radarr, Sonarr, qBittorrent and Telegram are optional. Home offers them after your answer, until
+one of the first two, qBittorrent and one way to message you are connected, or you press *Not now*; *Settings* → *Connections* always lists them. The fix hours, 01:00 to 07:00
+unless you change them, are read on the server's clock; set `TZ` in the container settings if its
+zone is wrong.
 
 ## Screens
-The bar at the top holds the mode badge (*Read-only mode*, or *Fixes on* with your fix hours), the
-device switcher — the current device every screen, the command line and agents report for; only
-the owner switches it — and five tabs: **Home · Library · Activity · Devices · Settings**, then
-Help and Log out. On a phone the five tabs are a bar at the bottom, and Help and Log out sit
-behind "⋯". Old links to *Overview*, *Files* and *Work* (in notifications already sent) open Home,
-Library and Activity.
+The bar at the top has five tabs: **Home · Library · Activity · Devices · Settings**. *Help* and *Log
+out* are behind "⋯", and with two or more devices so is the switch of the current one, the device
+every screen, the command line and agents report for; only the owner switches it. On a phone the tabs
+are a bar at the bottom. Old links to *Overview*, *Files* and *Work* still open Home, Library and
+Activity.
 
-- **Home** — the verdict for the current device (how many files play directly, play with reduced
-  quality, will not play directly or are not known yet, and the space each takes); *Needs you*,
-  one card per open decision with one main button (see *Plans and decisions*); and one main card
-  with what matters now: finish set-up, the library is being checked, allow the test fixes, films
-  wait or are being fixed, a fix did not finish, or nothing left to do. The report behind it offers
-  **Try on N films first (recommended)** or **Fix everything without a test**, then *now* or
-  *tonight*. The numbers are the plans the server would make (asked as a dry run that saves
-  nothing); a film not in them yet is offered *Analyse* first, and when the copies would not fit
-  above the free-space floor the first line says so and how many fit; the others wait in the queue
-  until there is room. When a plan for the device is already open, the report links to it instead
-  of offering the two buttons again (*A plan for this device is open — N films. Open it →*); its
-  films count with those *already fixed, queued or in an open plan*, and films no plan holds yet
-  can still be planned with *Plan them too*.
-- **Library** — every file of the device's latest report, filtered by device, verdict, fix type
-  and seeding hold (which originals stay because they may still seed), searched by title or path, fifty to
-  a page. *Needs attention* leaves out files whose only finding is that the device profile does not
-  know a format; they are under *Not known yet*, and the row says how to find out (play the film on
-  the device once). Open a row for the reason, the
-  evidence and its source, the recommended action, the alternative, *Also stops direct play* (any
-  other problem of the file that needs its own fix — it is never offered as the alternative) and —
-  only when it changes the verdict — what is not known (subtitles are never checked, so they are
-  not listed there). The server decides the recommendation for every file the same way for the
-  page, the command line and agents: advice first (nothing is converted), else the fix, else leave
-  it as it is; the alternative is the next way for the same problem — leaving it as it is. A fix for
-  another problem of the same file is never the alternative to advice: it is listed under *Also
-  stops direct play*. Tick
-  files for the batch bar: *Analyse* or *Make a plan for these N* (it opens the plan). A copy the
-  service made offers *Something was wrong*, and a film kept as both links to *Delete original* on
-  **Activity → History**. On a copy no plan made (the command line's direct queue) *Something was wrong*
-  holds the kind on the device its report was for, or on your only device; when the service keeps
-  several devices and cannot tell which, the row says so instead.
-- **Activity** — four tabs: *Queue* (what waits and why, tonight's budget, stopping a plan),
-  *Plans* (each open plan by kind of fix: the test film, the films held for it, the kinds already
-  confirmed or not working), *History* (ended fixes with their checks, what playback showed, a
-  regression mark, *Undo this fix*) and *Journal* (every change to a library file: who asked,
-  through which client, for which plan or fix, and how it ended).
-- **Devices** — your named devices with the app and version of each bound player, the players
-  your media server has seen and your answers about them, the players it only knows from its
-  device list (Jellyfin, Emby), what each device remembers about each
-  kind of fix (*Plays right*, *Not tested*, *Does not work*; the owner can clear a record), the
-  device profiles to choose from, *Tested setups* (the table the first run shows) and
-  *Problem with a film*.
-- **Settings** — *Connections* (media server; Radarr, Sonarr and qBittorrent; notifications), *Libraries* (what each library does
-  and the originals choice), *Fixing* (hours, breaks, nightly limit, free-space floor, lossless
-  consent, *Jellyfin's forecast*), *Agents & access*, *Cleanup* (the retention purge), *Share results* (off unless you
-  said yes; the report shown in full) and *System*. **Show advanced** reveals the rest and is remembered in this browser. A
-  control you cannot use says why; only the owner saves settings, and agents never do.
+- **Home** — one line with what the service does now (*Replacing · 14-day undo · next run 01:00*,
+  *Report only · nothing changed*, *Report only · deletion paused*, *Paused · 14-day undo*, *Custom · per library*), then at
+  most three cards. The main card shows the one thing that matters now, with at most one main
+  button: a problem, the next set-up step, the question, a film to judge, what is being checked, read
+  or made, or that nothing is left to do. *Library* says how many files cannot play directly. The
+  last card lists fixed films: *Replaced · original deleted after* a date, *deletion paused*, or
+  *original deleted*, each with **Undo** while the original is held.
+- **The report** (from Library) offers **Try on N films first (recommended)** or **Fix everything
+  without a test**, then *now* or *tonight*, for a plan you make yourself. The numbers are the plans
+  the server would make (a dry run that saves nothing); a film not in them yet is offered *Analyse*
+  first. When the copies would not fit above the free-space floor it says so and how many fit; the rest
+  wait for room. When a plan for the device is already open, the report links to it, and films no
+  plan holds yet can still be planned with *Plan them too*.
+- **Library** — every file of the device's latest report, searched by title or path, fifty to a page;
+  *More filters* has the verdict, fix type and seeding hold. *Needs attention* leaves out files whose
+  only finding is that the device profile does not know a format; they are under *Not known yet*. Open
+  a row for the reason, the evidence and its source, the recommended action, the alternative and *Also
+  stops direct play* (any other problem of the file that needs its own fix). Advice always comes first,
+  then the fix, else leaving it as it is. Tick files for the batch bar: *Analyse* or *Make a plan for
+  these N*. A copy the service made offers *Something was wrong*, and a film kept as both links to
+  *Delete original* on **Activity → History**. On a copy no plan made (the command line's direct queue)
+  *Something was wrong* holds the kind on the device its report was for, or on your only device; when
+  the service cannot tell which, the row says so instead.
+- **Activity** — four tabs: *Queue* (what waits and why, stopping a plan, or *Stop fixes and empty
+  the queue*: nothing new starts until *Continue* on Home), *Plans* (each open plan by
+  kind of fix), *History* (ended fixes with their checks, what playback showed, *Undo this fix*, and
+  the originals still held) and *Journal* (every change to a library file: who asked, through which
+  client, for which plan or fix, and how it ended).
+- **Devices** — your devices, the players your media server has seen or knows, and what each device
+  remembers about each kind of fix (*Plays right*, *Not tested*, *Does not work*; the owner can clear
+  a record). Folded below: *Add a device*, *TV profiles*, *Tested setups* (each server, device and app a
+  shipped profile describes; *Verified* means a second, independent report confirmed it) and *Report a
+  problem*.
+- **Settings** — two cards: **Connections** (media server, Radarr, Sonarr, qBittorrent, Telegram) and **Replace
+  files**, the same question as in the first run. *Custom* there means the libraries differ; saving
+  a yes or a no gives them all one answer. **Show advanced** opens the rest, folded by topic, and is
+  remembered in this browser: *Libraries* (one library's own answer and undo time), *Schedule & storage*
+  (hours, breaks, limits, consent, *Jellyfin's forecast*, kinds of fix), *Alerts*, *Agents & access*,
+  *Cleanup*, *Share results* and *System*. A control you cannot use says why; only the owner saves
+  settings, and agents never do.
 - **Help** — what each verdict and fix means, and why analysis or fixes may be off.
 
 **Settings → Agents & access.** Give each AI agent or script its own token here: a name, a role
@@ -200,8 +173,8 @@ app's own profile** (what the app told the server it can play) → **curated pro
 two sources contradict becomes *Not known yet* and loses its fix. (A film converted only for one subtitle
 track can be no contradiction: see *SRT subtitles beside the film*.)
 
-Forecasts are off until you turn them on: answer *Yes* in the first run, or tick *Ask Jellyfin how
-each file would play on your player?* under **Settings → Fixing → Jellyfin's forecast** and save. It
+Forecasts are off until you turn them on: tick *Ask Jellyfin how
+each file would play on your player?* under **Settings → Schedule & storage → Jellyfin's forecast** and save. It
 takes effect at once, without a restart, on or off, for the questions to Jellyfin and for fix
 requests; a report already made keeps what it said, so run *Check my library* again to see the
 change. The switch is read-only, and says why, when `PLAYDOCARR_FORECAST` is set to `on` or `off` in the
@@ -267,12 +240,12 @@ profile 8.1, which most TVs and streaming boxes play directly. Nothing is lost. 
 fix and the remux to MKV (below) follow the same steps.
 1. On **Library**, analyse the profile 7 files; those that can be fixed without loss are counted in
    the *Fixes* panel.
-2. Give the one-time consent (Settings → Fixing) and set the library to *Keep both*
+2. Give the one-time consent (Settings → Schedule & storage) and set the library to *Keep both*
    (Settings → Libraries). Without both, the panel says what is missing.
 3. Press *Make a plan for N films without loss* in the panel, or tick films and press *Make a plan
    for these N* in the batch bar. Either way the page proposes a test-first plan for the device
    shown on Library and opens it; without a device it says *Choose the device first* and links to
-   **Devices**. The copies are made one at a time inside the work window, while nothing plays (a film you told to run now, or allowed on the consent card, does not wait for the window). Each
+   **Devices**. The copies are made one at a time inside the work window, while nothing plays (a film you told to run now, or a test film after your yes, does not wait for the window). Each
    appears next to its original as `<name> - direct play.mkv`, or takes the film's name in a library
    that replaces originals.
 4. The plan tests one film of each kind of fix first, unless your device already confirmed that
@@ -282,7 +255,8 @@ fix and the remux to MKV (below) follow the same steps.
    undo the copy. Every original stays, next to its copy or, where the copy took its place, hidden
    for undo. The separate *Stop fixes and empty the queue* button still
    stops everything: every queued fix of every plan is cancelled (kept in the list, never deleted)
-   and the file being copied is dropped.
+   and the file being copied is dropped. After a *Yes, replace files* nothing new starts by itself
+   either, until you press *Continue* on Home.
 
 A film whose only fix is lossy has *Make a plan for this film…* in its row: the page first shows the
 name the copy would get, then *Make the plan* opens a plan where the loss waits for its own yes.
@@ -347,7 +321,7 @@ many names and how much space; *Yes, delete …* then runs. A run:
 - deletes only the hidden names of copies you undid, once the library's retention days have passed
   (0 days: at the first quiet moment); the converted file of an undone replace; an original you
   asked to delete (*Delete original*, below); and a replaced original whose keep time is up and
-  which passes every check. Never a visible copy, never a copy still in use;
+  which passes every check, unless you have since answered *No* to replacing files. Never a visible copy, never a copy still in use;
 - deletes only the names in the list you were shown; if the list changed in between, nothing is deleted
   and you are asked to look again;
 - waits while something plays on your media server: the block then says so and nothing is deleted; if
@@ -373,10 +347,10 @@ each run sends a short summary (names deleted, space freed, whether it stopped a
   film itself was seen playing directly there, nothing else links to the original, and nothing about
   the film disagrees; the page shows the date you gave it. Until all of that holds the original stays,
   and *Cleanup* says why (*Originals held by a replace*, below). Under it you choose when:
-  - *Films that are not seeding are replaced at once; a film still seeding gets a copy beside it and
-    is replaced when seeding ends* (recommended). Delete the copy or the original meanwhile, and that
+  - *Replace when seeding ends; until then the copy sits beside the film* (recommended). A film that
+    is not seeding is replaced at once. Delete the copy or the original meanwhile, and that
     film is not replaced.
-  - *Replace every film at once; seeding continues from the hidden original.*
+  - *Replace at once; seeding continues from the hidden original.*
 
   When you pick *Replace*, the page counts how many films that may need a fix are not seeding, how
   many still seed (or have another link), and how many it could not tell. A film that is not seeding
@@ -386,8 +360,9 @@ each run sends a short summary (names deleted, space freed, whether it stopped a
 **Replacing is off until you choose it.** Every library starts as *report only*. Before *Replace* can be
 saved, answer *Does a torrent client seed straight from these files?*: with *Yes* the original must stay, so
 only *Keep both* or *Report only* is possible. The library's filesystem must also pass the trial swap
-(*Check again* repeats it). On a mergerfs pool turn on *Replace through the pool's disk* first;
-without it *Replace* is not accepted, and if you turn it off later, new copies go next to the original. Three fixes never replace: the remux to MKV, the added audio
+(*Check again* repeats it). On a mergerfs pool the one *Yes* turns on *Replace through the pool's disk* by
+itself; when you choose per library, its checkbox is beside the choice and saved with it. Without it
+*Replace* is not accepted, and if you turn it off later, new copies go next to the original. Three fixes never replace: the remux to MKV, the added audio
 track and the SRT file always stay beside the original. Replacing is new, so start with one library.
 
 The choice lives in Settings → Libraries; from a terminal, `playdocarr settings originals` shows it and
@@ -396,7 +371,7 @@ The choice lives in Settings → Libraries; from a terminal, `playdocarr setting
 Automatic deletion keeps every rule of a purge you start: it waits while something plays, checks each
 file is still the one it recorded right before deleting it, deletes at most 20 names a run, never
 touches a film still seeding, and stops at the first file that does not match. Then it asks you on
-**Home** under *Needs you* (*The automatic purge stopped at a file it did not expect*) and no
+**Home** (*The automatic purge stopped at a file it did not expect*) and no
 automatic purge runs, on any library, until you have looked at the file and dismissed it. An AI agent can never turn it on or start it.
 
 **Originals held by a replace.** The originals a replace keeps hidden have their own group in
@@ -414,7 +389,7 @@ what you can do about it:
 - *Nothing to do now*: what is missing comes by itself, such as the keep time or the end of seeding.
 
 An original with none of these passes every check and waits for the next purge; or a question about this
-film or this kind of fix is still unanswered (answer it on Home under *Needs you*); or it is kept for good:
+film or this kind of fix is still unanswered (answer it on Home); or it is kept for good:
 the fixed film was replaced or removed before it was ever seen playing, and the service never deletes
 that original. The reason beside it says which.
 
@@ -649,7 +624,7 @@ An AI agent (or a script with an *agent* token) does not queue fixes itself: it 
 — the files to fix for one of your named devices, tonight or now. The server works out, for each
 file, the fix, whether it is lossless or lossy, its size and, for a lossy one, what it loses.
 - **Lossless files may start on their own**, but only when all three of your standing rules allow
-  it: you gave the lossless consent (Settings → Fixing), the library is set to *Keep both*
+  it: you gave the lossless consent (Settings → Schedule & storage), the library is set to *Keep both*
   (Settings → Libraries), and the files fit tonight's limit. Otherwise the plan waits for you. A film
   whose fix adds an audio track follows the same rules, in a library you approved for added tracks; in
   any other it waits for that approval.
@@ -658,14 +633,10 @@ file, the fix, whether it is lossless or lossy, its size and, for a lossy one, w
 - **"Now" outside your fix hours** waits for you too: you decide whether it may run outside them.
   Even then it runs only while nothing plays.
 
-Whatever waits for you is a **decision**. Home lists them under *Needs you: N decisions*,
-the one waiting longest first, one card each: what kind of decision it is, the plan's device, the
-file (or the plan's size), how long it has waited, its usual answer as a button (a first copy shows
-both of its answers) and *See it in full →*. With more than 200 open, Home shows the 200 that
-waited longest and says so: *Needs you: 200 of N decisions, those waiting longest*. Answering on a
-card reads the list again. On a phone
-the cards stack one per row with full-width buttons. Only an owner token answers; with a read or
-agent token the cards show *Answering it needs an owner token*.
+Whatever waits for you is a **decision**. Home shows the one that has waited longest: the question,
+the film or the plan's size, and its usual answers as buttons; *More* has the other answers and *See
+it in full*, and *N more questions* opens the list. Only an owner token answers; with a read or agent
+token the card says so.
 
 Each decision also has its own page, `#/decisions/<id>`, with the plan behind it (the device, who
 proposed it, and every file with its class, size, what it loses and its state) and the answers.
@@ -724,8 +695,9 @@ If you would rather skip all this, choose *Fix everything without a test* when y
    instead. It never decides for you — only your answer counts.
 3. **Answer on the card.**
    - *It played right* — if the server also saw the copy play directly on that device, your device
-     remembers the kind as confirmed (Devices → *Fixes it remembers*) and a new card asks when to fix
-     the rest: tonight, now while the server is idle, or later. That click is the approval. If the
+     remembers the kind as confirmed (Devices → *Fixes it remembers*) and the rest
+     follow by themselves in your fix hours when you said *Yes, replace files*. Without that yes a new
+     card asks when to fix the rest: tonight, now while the server is idle, or later. If the
      server did not see it play directly — it saw nothing, only the original, or the copy converted —
      nothing is remembered and the card says why in plain words ("Your TV played the original, not the
      new copy, so this doesn't count as a test."). Watch the copy again, or say something was wrong,
@@ -813,13 +785,8 @@ never sends anything: it prepares a report, shows it to you whole, and you post 
 
 <img src="screenshots/share.png" width="720" alt="Settings, Share results: the opt-in, what a report holds and never holds, and the report exactly as it would be posted">
 
-**Turning it on.** Answer *Yes* to the question at the end of set-up, or tick it later in
-Settings → *Share results* and Save: "Prepare shareable player results and remind me when they
-differ from the shipped profile? You review and post each report yourself." Off, nothing is
-prepared and nothing changes. On, Home shows a card *Player results to share* when a player did
-something that contradicts its shipped profile, or that the profile does not cover, and you have
-not seen it yet; reaching *Share results* in Settings marks those results seen. A result that only
-agrees with the profile never reminds you.
+**Turning it on.** Tick it in Settings → *Share results* and Save: "Prepare shareable player results?
+You review and post each report yourself." Off, nothing is prepared and nothing changes.
 
 **What is in it.** One JSON document, versioned (`"schema": 1`), built only from fixed lists of
 values — never from text found in your library or on your server:
@@ -868,7 +835,7 @@ Without the service, or for a player it cannot see, the manual *Device result* i
 there.
 
 ## Notifications
-Optional, off until you turn them on in Settings → Connections → Notifications. A message says which files will
+Optional, off until you turn them on in Settings → Alerts. A message says which files will
 not play directly (several at once arrive as one digest) and when a file analysis finished or
 failed. Messages carry titles only unless you tick *Include file paths*, and never a key or a
 token. Tick which events you want; *Send a test* checks a channel at once, and each channel shows
@@ -885,8 +852,7 @@ paths*; Activity always shows it).
 It names films by title and, for each copy that waits, the signal of the latest library check in
 words: qBittorrent's answer when it is connected and answers (*qBittorrent says it still seeds*),
 otherwise the link count's own (*another link to the file exists*). A torrent name appears
-only with *Include file paths*. It links to Home, where a card *Waiting for seeding to end* lists
-the same copies and the waits that ended in the last 7 days.
+only with *Include file paths*. Activity → History says the same on each copy.
 
 **Telegram**
 1. In Telegram, talk to @BotFather, send `/newbot`, and copy the token it gives you.
@@ -970,11 +936,11 @@ through Telegram, with the chat's number.
 ## Fixing and libraries
 Fixes obey both. File analysis does not wait for the window.
 
-**Fixing** (Settings → Fixing) says when conversions may run and what they must leave free:
+**Schedule & storage** says when conversions may run and what they must leave free:
 - *Window* — server time, default 01:00 to 07:00. It may cross midnight (22:00 to 06:00). On a
   daylight-saving day it keeps its written times, so that night it is an hour shorter or longer.
   The page shows whether the window is open now and when it next opens.
-- *Blackout periods* — times the disk belongs to something else (a backup, a parity check). Tick
+- *Breaks* — times the disk belongs to something else (a backup, a parity check). Tick
   the days, or none for every day. A period that crosses midnight belongs to the day it starts on:
   Saturday 23:00 to 01:00 runs into Sunday morning.
 - *Limits* — at most 500 GB rewritten per night; free scratch space of 1.75 × the file's size (the
@@ -986,12 +952,13 @@ Fixes obey both. File analysis does not wait for the window.
   fix at a time* is on by default (an undo never loses the original, so a wrong one costs a
   re-run). Both are in Settings → Agents & access; no agent tool can read or change any setting.
 
-**Libraries** (Settings → Libraries) has one block per library folder. One control says what the
+The question under *Replace files* answers for every library at once. **Libraries** (Settings → *Show
+advanced* → Libraries) gives one folder its own answer. One control says what the
 library does: *What happens to the original of a fixed film* — *Report only* (the default: find
 and explain, change nothing), *Keep both* (the fixed copy is added next to the original, also
 called *side by side*) or *Replace the original with the copy*. This choice has its own *Save this choice*
 button and sets the library's
-preset; with *Show advanced* on, the block shows the *Preset in force*, read-only, with each
+preset; the block shows the *Preset in force*, read-only, with each
 preset that cannot act and why (a replace preset, for example, where the filesystem refused the trial
 swap). Saving the rest of the block never changes
 the choice, and saving the choice never changes the rest. Its own line, *Undone and left-over
@@ -1019,8 +986,8 @@ sure they are the same ones; that can take several minutes and stops while somet
 ended when the torrent is stopped or removed in qBittorrent; the service can ask that only with qBittorrent
 connected and for a film that Radarr or Sonarr imported. Without them it goes by the file alone: the copy
 waits until your download folder no longer holds the same file, even if the torrent was stopped long ago. If you chose to replace every film at once, the original moves to its hidden name straight
-away and goes on seeding from there. While copies wait, Home lists
-them and the *Seeding* notification tells you in batches, at most one message an hour (see
+away and goes on seeding from there. While copies wait, Activity → History says so on
+each, and the *Seeding* notification tells you in batches, at most one message an hour (see
 *Notifications*).
 
 ### Radarr, Sonarr and qBittorrent
@@ -1051,7 +1018,8 @@ again. Only the owner changes them.
   (qBittorrent 5.2 and later). *Hold while seeding* (on by default). It is only read: Radarr's or
   Sonarr's import record names the torrent a file came from and qBittorrent says whether it still
   seeds; a torrent with a file of the same name and size can only hold an original, never release
-  one; without either the links to the file on disk decide, as before. The originals list and the
+  one; without either the links to the file on disk decide, as before. While qBittorrent cannot be read, a
+  file with one link counts as *not known*: under *Replace when seeding ends* its copy goes beside it. The originals list and the
   plan say which one held a file (*qBittorrent: still seeding as …*, *another link to this file
   exists*). A connection that cannot be read makes the answer *not known*, never *not seeding*.
 

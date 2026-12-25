@@ -168,7 +168,6 @@ func (s *Server) enqueueAnalyses(rep *Report, sourceIDs []string) (analysis.Enqu
 				add(x, false)
 			}
 		}
-		targets = smallestOfEachKindFirst(targets, sizes)
 	} else {
 		byID := map[string]diagnose.Result{}
 		for _, x := range rep.Results {
@@ -199,6 +198,7 @@ func (s *Server) enqueueAnalyses(rep *Report, sourceIDs []string) (analysis.Enqu
 			}
 		}
 	}
+	targets = smallestOfEachKindFirst(targets, sizes)
 	res, err := s.cfg.Analysis.Enqueue(targets)
 	if err != nil {
 		return res, err

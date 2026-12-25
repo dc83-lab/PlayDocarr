@@ -94,7 +94,7 @@ func TestUIDecisionPageAndPlans(t *testing.T) {
 		"<tr><th>File</th><th>Fix</th><th>Size</th><th>State</th></tr>",
 		"<span class=\"tt\">${esc(it.title || it.source_id)}</span>", "Loses: ${esc(it.loss)}",
 		// Home's count heads its inbox of open decisions (ui_inbox_test.go).
-		"INMSG = null; INBOX = await inboxData();", "<h2>Needs you: ${count}</h2>",
+		"INMSG = null; INBOX = await inboxData();",
 		// Work's plans: who, state, cancel.
 		"Proposed by ${byWho(p.created_by || {})}", "data-plan-cancel=\"${esc(p.id)}\"",
 		"api('/plans/' + encodeURIComponent(b.dataset.planCancel) + '/cancel', {method: 'POST'})",

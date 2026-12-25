@@ -62,14 +62,15 @@ func TestJourneyViews(t *testing.T) {
 			}
 		}
 	}
-	// "Allow test fixes" leads on; any other write is refused.
-	get("/demo/home-consent")
-	resp, err := http.Post(s.URL+"/api/v1/first-fix", "application/json", strings.NewReader("{}"))
+	// A yes leads on; any other write is refused.
+	get("/demo/home-question")
+	put, _ := http.NewRequest("PUT", s.URL+"/api/v1/settings/replace", strings.NewReader("{}"))
+	resp, err := http.DefaultClient.Do(put)
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("allow: %v %v", resp, err)
 	}
 	if _, body := get("/api/v1/fixes"); !strings.Contains(body, `"state":"queued"`) {
-		t.Errorf("after allow nothing is queued: %s", body)
+		t.Errorf("after the yes nothing is queued: %s", body)
 	}
 	if resp, err = http.Post(s.URL+"/api/v1/plans", "application/json", strings.NewReader("{}")); err != nil || resp.StatusCode != 409 {
 		t.Errorf("another write: %v %v", resp, err)

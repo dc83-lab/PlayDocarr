@@ -218,11 +218,12 @@ type Seeding struct {
 
 // Quiet says whether one scan found the original not seeding: a definite
 // "not seeding" from qBittorrent, whatever the link count, or otherwise
-// exactly one link. Any "seeding" is never quiet. With no answer (the zero
+// exactly one link. Any "seeding" is never quiet, nor is "not known" (qBittorrent
+// is connected and cannot be read). With no answer (the zero
 // Seeding) it is the link rule alone: links == 1.
 func (s Seeding) Quiet(links int) bool {
 	switch {
-	case s.State == SeedingYes:
+	case s.State == SeedingYes, s.State == SeedingUnknown:
 		return false
 	case s.State == SeedingNo && s.Source == SourceQBittorrent:
 		return true
@@ -350,6 +351,8 @@ func PublishMode(p Preset, s Seeding, links int) (Action, string) {
 		switch {
 		case s.State == SeedingYes && s.Source != SourceLinks && s.Reason != "":
 			why = s.Reason
+		case s.State == SeedingUnknown && links == 1:
+			why = "whether the original is still seeding is not known: " + s.Reason
 		case links > 1:
 			why = fmt.Sprintf("the original has %d links, probably seeding", links)
 		case links <= 0:

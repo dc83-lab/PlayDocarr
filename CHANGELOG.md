@@ -3,6 +3,43 @@
 Newest first. Versions before the first public release were tried on test installs only; their
 entries are short.
 
+## 1.2.0
+- **One question instead of a settings tour.** The first run is four screens: account, media server, device,
+  and *Replace the files your TV can't play?* Nothing is picked beforehand. One yes covers what took five
+  steps: the lossless consent, each library's choice, the pool's disk, and deletion after the undo time. The
+  service then checks the library, reads what it must and makes one test film of each kind by itself. Other
+  films follow only after you say that film played right.
+- **It finds out by itself what it used to ask.** Radarr's and Sonarr's path maps are worked out
+  and checked on real files; seeding comes from links and qBittorrent; the pool's disk from the filesystem trial.
+  What stays unknown stops the change, never the report.
+- **A no pauses deletion.** Originals already held stay, also when you run a clean-up yourself. Only
+  *Delete original* on one film still deletes that one.
+- **Stop pauses a yes.** Nothing new starts until you press *Continue*.
+- **While qBittorrent cannot be read, a film with one link is "not known"** and gets a copy beside it. It was
+  taken as not seeding before.
+- **The question about a test film says why it is asked and how often**: once per kind of problem on a device.
+- **One yes is enough.** After *Yes, replace files*, the films waiting behind a test that played right follow by
+  themselves in your fix hours; the second question is asked only without that yes or after *Stop*.
+- **"It played right" works for a device picked by its TV profile.** Such a device had no player of the media server
+  tied to it, so no play ever counted and the test could not be passed. Now a direct play in the profile's app
+  counts, the card says where it was seen, and your answer ties that player to the device. A film seen only on
+  another device is named as such.
+- **The question about a replaced film on a pool no longer waits for the whole next fix.** The next fix waits for
+  one look at whether the pool serves the new file, ten minutes at most. The question then comes within ten minutes
+  of your media server's own library scan.
+- **Home offers the other apps** (Radarr, Sonarr, qBittorrent, Telegram) once you have answered, until they are
+  connected or you press *Not now*.
+- **Home says when your films are not where the media server says**, and looks again by itself.
+- **Older originals are announced before a renewed yes** that would let them be deleted at once.
+- **A quieter page.** Home is a status line and at most three cards, with Undo and the deletion date on each
+  film. Settings is two cards; everything else is under *Show advanced*, folded and shorter. Radarr, Sonarr and
+  alerts are no longer part of the first run.
+- **Fixed: on a mergerfs pool *Replace* was refused** until another part of the card was saved first. One save
+  now covers both.
+- **Settings from 1.1 keep their meaning.** Libraries that differ show as *Custom, per library*.
+- API: `GET`/`PUT /api/v1/settings/replace` and `GET`/`POST /api/v1/settings/replace/run`.
+- `scripts/check.sh` draws every screen in Chrome and fails when one breaks its limit on words, buttons or width.
+
 ## 1.1.0
 - **A library can now replace its originals.** Off by default: every library starts as *report only*, and
   only the owner chooses *Replace the original with the copy*. The verified copy takes the film's name by an

@@ -45,14 +45,6 @@ TOOLS = [
      "`docs/image-sources.md`."),
 ]
 
-# Fonts embedded in the playdocarr binary for the web UI.
-FONTS = [
-    ("Instrument Serif Regular, Latin subset (`internal/server/ui/fonts/instrument-serif-latin.woff2`)", "OFL-1.1",
-     "By Rodrigo Fuenzalida and Jordan Egstad, https://github.com/Instrument/instrument-serif; the file is the Latin "
-     "subset Google Fonts serves (fonts.gstatic.com/s/instrumentserif/v5). Licence text below "
-     "(third_party/instrument-serif-OFL.txt, from github.com/google/fonts ofl/instrumentserif)."),
-]
-
 # Upstream licence files of the programs, copied verbatim at the pinned tag.
 UPSTREAM = os.path.join(ROOT, "third_party")
 
@@ -84,9 +76,6 @@ def render():
            "service runs them as separate executables and links none of them.", "",
            "## Programs in the image", "", "| Program | Licence | Notes and source |", "|---|---|---|"]
     for name, spdx, note in TOOLS:
-        out.append(f"| {name} | {spdx} | {note} |")
-    out += ["", "## Fonts in the web UI", "", "| Font | Licence | Notes and source |", "|---|---|---|"]
-    for name, spdx, note in FONTS:
         out.append(f"| {name} | {spdx} | {note} |")
     for n in sorted(os.listdir(UPSTREAM)):
         with open(os.path.join(UPSTREAM, n), encoding="utf-8") as f:

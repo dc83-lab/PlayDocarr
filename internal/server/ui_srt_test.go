@@ -56,8 +56,7 @@ func TestUISRTSidecarTestNamesNoCopy(t *testing.T) {
 			t.Errorf("%s speaks of a copy or a version: %s", m, words)
 		}
 	}
-	mustContain(t, "testsWaitingHTML", slice(t, js, "function testsWaitingHTML(ib) {", "\n}\n"),
-		"isSrt(x) ? `New subtitles for ${film} are ready to test.` : `Test copy of ${film} is ready.`", "${esc(listWaitWords(isSrt(x)))}")
+	mustContain(t, "Home", js, "case 'waiting': return card('A test film is almost ready', esc(listWaitWords(isSrt(f.waits[0]))));")
 	mustContain(t, "fixesHTML", slice(t, js, "async function fixesHTML(tab) {", "\n}\n"),
 		"<h3>Check ${isSrt(x) ? 'the new subtitles' : 'this copy'} on your device: ", "${esc(listWaitWords(isSrt(x)))}",
 		"<h3>The new subtitles were not right: ", "<h3>This copy did not play directly: ",
@@ -231,7 +230,7 @@ func TestUISubtitleTrackPick(t *testing.T) {
 // The SRT sidecar has words wherever the page names a fix: its name and what
 // it loses, its kind, the finding, why it is off, the fix panel's off line,
 // the analysis result, the lossy offer that names the loss, the preview of
-// the subtitle file's name; Settings → Fixing says how to turn it on; and
+// the subtitle file's name; Settings → Schedule & storage says how to turn it on; and
 // Help has one paragraph on it.
 func TestUISRTSidecarWords(t *testing.T) {
 	s := srv("")

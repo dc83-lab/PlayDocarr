@@ -34,7 +34,7 @@ const (
 
 // unconfirmedWords says each reason to the person.
 var unconfirmedWords = map[string]string{
-	UnconfirmedNotSeen:   "We could not see whether it played directly.",
+	UnconfirmedNotSeen:   "Not seen playing on your device yet. Play it there for two minutes, then answer.",
 	UnconfirmedOriginal:  "Your TV played the original, not the new copy, so this doesn't count as a test.",
 	UnconfirmedConverted: "The copy played, but the server converted it.",
 }
@@ -111,13 +111,13 @@ func (s *Service) playedRight(fixID string, by Actor) (fixqueue.Record, error) {
 	if open {
 		seen = q.Seen
 	}
-	// A direct sighting on an app no longer bound to the device does not back
-	// the answer: it is set aside (kept in the question's record), and what
+	// A direct sighting on a player that no longer counts for the device does
+	// not back the answer: it is set aside (kept in the question's record), and what
 	// else was seen decides.
 	if seen != nil && seen.Direct != nil {
-		if bound, known := s.testBound(rec); known && seen.dropUnbound(bound) {
+		if counts, known := s.testCounts(rec); known && seen.dropUnbound(counts) {
 			s.updateBody(q.ID, func(b *decisionBody) bool {
-				return b.Seen != nil && b.Seen.dropUnbound(bound)
+				return b.Seen != nil && b.Seen.dropUnbound(counts)
 			})
 		}
 	}
@@ -127,6 +127,9 @@ func (s *Service) playedRight(fixID string, by Actor) (fixqueue.Record, error) {
 	sidecar := rec.Remedy == fixqueue.RemedySRTSidecar
 	if reason := unconfirmedReason(seen); reason != "" && !sidecar {
 		words := unconfirmedWords[reason]
+		if reason == UnconfirmedNotSeen && seen != nil && seen.Elsewhere != nil && seen.Elsewhere.Player != "" && seen.Device != "" {
+			words = "It played on " + seen.Elsewhere.Player + ", not on " + seen.Device + ". Play it there, then answer."
+		}
 		if open {
 			s.updateBody(q.ID, func(b *decisionBody) bool {
 				b.UnconfirmedReason, b.UnconfirmedWords = reason, words
@@ -137,6 +140,12 @@ func (s *Service) playedRight(fixID string, by Actor) (fixqueue.Record, error) {
 			})
 		}
 		return rec, &UnconfirmedError{Reason: reason, Words: words}
+	}
+	// Bound first: when it cannot be, nothing passes and the test stays open.
+	if seen != nil && seen.Direct != nil && seen.Direct.PlayerID != "" && s.cfg.BindSeen != nil {
+		if err := s.cfg.BindSeen(p.DeviceID, seen.Direct.PlayerID); err != nil {
+			return rec, fmt.Errorf("binding the player the test was seen on: %w", err)
+		}
 	}
 	rec, err := s.cfg.Fixes.ConfirmBy(fixID, fixqueue.CanaryByOwner)
 	if err != nil {
@@ -684,8 +693,9 @@ func heldOf(p Plan, recipe string) int {
 	return n
 }
 
-// openRelease opens the release decision of a kind whose test passed, when
-// films of it wait in the plan. lead says what happened.
+// openRelease lets go the plan's held films of a kind whose test passed: by
+// itself in the fix hours under a standing yes (Config.YesStands), with a
+// release decision otherwise. lead says what happened.
 func (s *Service) openRelease(planID string, recipe fix.Recipe, rec fixqueue.Record, lead string) {
 	p, err := s.load(planID)
 	if err != nil {
@@ -694,6 +704,23 @@ func (s *Service) openRelease(planID string, recipe fix.Recipe, rec fixqueue.Rec
 	held := heldOf(p, string(recipe))
 	if held == 0 {
 		return
+	}
+	var largest int64
+	for _, it := range p.Items {
+		if it.State == ItemHeld && it.Recipe == string(recipe) {
+			largest = max(largest, it.Size)
+		}
+	}
+	if s.cfg.YesStands != nil && s.cfg.YesStands(p.DeviceID, largest) {
+		err := s.approveGate()
+		if err == nil {
+			err = s.releaseKind(p.ID, string(recipe), ResolutionTonight, nil, Actor{Role: RoleOwner}, "", "")
+		}
+		if err == nil {
+			s.cfg.Logf("plans: %d films of %s follow their test by the standing yes (plan %s)", held, recipe, p.ID)
+			return
+		}
+		s.cfg.Logf("plans: releasing %s in plan %s by the standing yes: %v", recipe, p.ID, err) // a person is asked instead
 	}
 	// One release per plan and kind: another confirmed test of the kind finds
 	// the plan's release open already (it shows the remainder fresh).

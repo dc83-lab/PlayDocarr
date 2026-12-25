@@ -55,7 +55,7 @@ func TestUIAgentsAndAccess(t *testing.T) {
 	js := get(t, s.URL, "/app.js")
 	for _, want := range []string{
 		"['s-access', 'Agents & access']",
-		"<section id=\"s-access\"><h2>Agents &amp; access</h2>${wv ? agentSwitchesHTML(wv) : ''}<div id=\"access\"></div></section>",
+		"'s-access': `${wv ? agentSwitchesHTML(wv) : ''}<div id=\"access\"></div>`",
 		"await drawAccess();",
 		"api('/whoami')", "document.body.dataset.role = S.me.role || '';",
 		"const TSTATE = {live: ['done', 'Live'], expired: ['wait', 'Expired'], revoked: ['skip', 'Revoked']};",
@@ -87,7 +87,7 @@ func TestUIAgentsAndAccess(t *testing.T) {
 	}
 	mustContain(t, "app.js", js, "${saveButton('id=\"agsave\"', 'Save what agents may do')}",
 		"api('/settings/work', {method: 'PUT', json: {agent_may_approve_lossy: $('#wkagent').checked, agent_may_undo: $('#wkagentundo').checked}})",
-		"The agent tools never offer these switches; only a person sets them here or in the command line.")
+		"Only a person can change these switches.")
 	if strings.Contains(accessBlock(t, js), `type="checkbox"`) {
 		t.Error("the token block carries a switch")
 	}
@@ -202,12 +202,12 @@ func TestUIHelpAgentCard(t *testing.T) {
 	s := srv("")
 	defer s.Close()
 	js := get(t, s.URL, "/app.js")
-	i := strings.Index(js, "<h3>For scripts and AI agents</h3>")
+	i := strings.Index(js, "<summary>For scripts and AI agents</summary>")
 	if i < 0 {
 		t.Fatal("Help has no For scripts and AI agents card")
 	}
 	card := js[i:]
-	card = card[:strings.Index(card, "</div></div>`;")]
+	card = card[:strings.Index(card, "</details>`;")]
 	for _, want := range []string{
 		`href="/api/v1/openapi.yaml"`, "<b>agent</b> token", "<code>${esc(location.origin)}/mcp</code>",
 		`href="/api/v1/openapi-agent.yaml"`, "<code>playdocarr mcp</code>", `href="#/settings?a=s-access"`,

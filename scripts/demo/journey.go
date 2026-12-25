@@ -82,23 +82,11 @@ func libraries(choice, preset string) (originals, placement func(any) any) {
 	return originals, placement
 }
 
-// firstFix is GET /first-fix on demo films: one test film with two others to choose from.
-func firstFix(now time.Time, kv obj) func(any) any {
-	const g = 1_000_000_000
-	film := func(id, title string, size int, fits bool) obj {
-		return obj{"item_id": id, "title": title, "root": demoLibrary + "/movies", "size_bytes": size * g, "need_bytes": size * g * 7 / 4, "fits": fits}
-	}
-	first := film("f1", "Paper Moons (2019)", 38, true)
-	for k, v := range (obj{"kind": "dv_p7_to_p81", "kind_label": "The TV needs Dolby Vision profile 8.1", "loss": "", "needs_approval": false,
-		"alternatives": []any{film("f2", "The Quiet Orchard (2020)", 45, true), film("f3", "Glass Harbour (2021)", 71, false)}}) {
-		first[k] = v
-	}
-	return to(set(kv)(obj{"allowed": false, "accepted": "", "can_allow": true, "why_not": []any{}, "report_id": "demo", "films": []any{first}, "need_bytes": 66 * g,
-		"space": []any{obj{"root": demoLibrary + "/movies", "roots": []any{demoLibrary + "/movies", demoLibrary + "/shows"}, "scratch": true,
-			"free_bytes": 412 * g, "floor_bytes": 50 * g, "need_bytes": 66 * g, "short_bytes": 0}},
-		"starts_at": now, "starts_why": "as soon as nothing is playing; test films do not wait for the fix hours",
-		"originals":     []any{obj{"root": demoLibrary + "/movies", "choice": "replace", "answered": true, "keep_original_days": 3, "replace_when": "per_film", "delete_waits": true}},
-		"waiting_films": 5, "needs_approval_films": 1, "waves": false}))
+// replaceIs is GET /settings/replace with this answer.
+func replaceIs(answer string, kv obj) func(any) any {
+	choice := map[string]string{"yes": "replace", "no": "report_only", "custom": "replace", "": "report_only"}[answer]
+	return to(set(kv)(obj{"answer": answer, "undo_days": 14, "ask_torrents": false, "expired": obj{"count": 0, "bytes": 0},
+		"libraries": []any{obj{"root": demoLibrary + "/movies", "choice": choice}, obj{"root": demoLibrary + "/shows", "choice": choice}}}))
 }
 
 // demoLibrary stands for the temporary directory in what a view shows.
@@ -110,86 +98,95 @@ var demoTemp = regexp.MustCompile(`(/private)?/tmp/dpd-demo\.[A-Za-z0-9]+/media`
 func journeyViews(now time.Time) []view {
 	const (
 		setup, media, originals, placement = "/settings", "/devices", "/settings/originals", "/settings/placement"
-		workPath, fixes, decisions, ff     = "/settings/work", "/fixes", "/decisions", "/first-fix"
+		workPath, fixes, decisions         = "/settings/work", "/fixes", "/decisions"
+		answer, run                        = "/settings/replace", "/settings/replace/run"
 	)
+	type edits = map[string]func(any) any
+	merge := func(ms ...edits) edits {
+		out := edits{}
+		for _, m := range ms {
+			for k, f := range m {
+				out[k] = f
+			}
+		}
+		return out
+	}
 	unanswered, unansweredP := libraries("report_only", "report_only")
 	replaces, replacesP := libraries("replace", "wait_for_one_link")
-	notYet := set(obj{"settings": obj{"lossless_consent": obj{"granted": false, "at": nil}}, "status": obj{"open": false, "reason": "outside the fix hours",
-		"next_open": time.Date(now.Year(), now.Month(), now.Day()+1, 1, 0, 0, 0, now.Location())}})
-	given := func(a any) any { return set(obj{"settings": obj{"lossless_consent": obj{"granted": true}}})(notYet(a)) }
-	none := set(obj{"decisions": []any{}, "total": 0})
+	night := time.Date(now.Year(), now.Month(), now.Day()+1, 1, 0, 0, 0, now.Location())
+	closed := set(obj{"status": obj{"open": false, "reason": "outside the fix hours", "next_open": night}})
+	stage := func(name string, kv obj) func(any) any { return to(set(kv)(obj{"stage": name})) }
 	// A new server: nothing asked, nothing fixed, no other app connected.
-	fresh := func(more map[string]func(any) any) map[string]func(any) any {
-		m := map[string]func(any) any{originals: unanswered, placement: unansweredP, workPath: notYet, decisions: none,
-			fixes:                   set(obj{"fixes": []any{}, "counts": obj{}, "totals": obj{}, "awaiting_confirmation": []any{}}),
-			"/settings/connections": set(obj{"arr": []any{}, "qbittorrent": nil}), "/plans": set(obj{"plans": []any{}}),
-			setup: set(obj{"media_server": obj{"source": "saved", "editable": true}}), "/share/status": set(obj{"remind": false}),
-			"/originals": to(obj{"items": []any{}, "waiting": []any{}, "frees_bytes": 0}), "/tokens": to(obj{"tokens": []any{}}), ff: firstFix(now, nil)}
-		for k, f := range more {
-			m[k] = f
+	fresh := edits{originals: unanswered, placement: unansweredP, workPath: closed, decisions: set(obj{"decisions": []any{}, "total": 0}),
+		fixes:                   set(obj{"fixes": []any{}, "counts": obj{}, "totals": obj{}, "awaiting_confirmation": []any{}}),
+		"/settings/connections": set(obj{"arr": []any{}, "qbittorrent": nil}), "/plans": set(obj{"plans": []any{}}),
+		setup: set(obj{"media_server": obj{"source": "saved", "editable": true}}), "/purge": set(obj{"items": []any{}}),
+		"/originals": to(obj{"items": []any{}, "waiting": []any{}, "frees_bytes": 0}), "/tokens": to(obj{"tokens": []any{}}),
+		answer: replaceIs("", nil), run: stage("off", nil)}
+	yes := merge(fresh, edits{originals: replaces, placement: replacesP, answer: replaceIs("yes", nil), run: stage("going", nil)})
+	no := merge(fresh, edits{answer: replaceIs("no", nil)})
+	job := func(state string, more obj) obj {
+		return set(more)(obj{"id": "demo-first", "source_id": "f1", "item_id": "f1", "title": "Paper Moons (2019)", "remedy": "dv_p7_mel_to_p81", "size": 38_000_000_000, "state": state,
+			"canary": true, "outside_window": true, "queued_at": now.Add(-2 * time.Hour)}).(obj)
+	}
+	jobs := func(xs ...obj) func(any) any {
+		list := []any{}
+		for _, x := range xs {
+			list = append(list, x)
 		}
-		return m
+		return set(obj{"fixes": list, "counts": obj{}, "totals": obj{}, "awaiting_confirmation": []any{}})
 	}
-	type edits = map[string]func(any) any
-	answered := func(more edits) edits {
-		m := edits{originals: replaces, placement: replacesP}
-		for k, f := range more {
-			m[k] = f
-		}
-		return fresh(m)
+	replaced := func(id, title string, ago time.Duration) obj {
+		return job("done", obj{"id": id, "title": title, "canary_state": "passed", "undoable": true, "finished_at": now.Add(-ago),
+			"result": obj{"replaced": true, "sibling": demoLibrary + "/movies/" + title + ".mkv"}})
 	}
-	allowed := func(more edits) edits {
-		m := edits{ff: firstFix(now, obj{"allowed": true, "accepted": "card"}), workPath: given}
-		for k, f := range more {
-			m[k] = f
-		}
-		return answered(m)
+	held := func(id string, at time.Time) obj {
+		return obj{"kind": "held_original", "fix_id": id, "state": "waiting", "eligible_at": at}
 	}
-	job := func(state string, more obj) func(any) any {
-		x := obj{"id": "demo-first", "source_id": "f1", "item_id": "f1", "title": "Paper Moons (2019)", "remedy": "dv_p7_mel_to_p81", "size": 38_000_000_000, "state": state,
-			"canary": true, "outside_window": true, "queued_at": now.Add(-2 * time.Hour)}
-		return set(obj{"fixes": []any{set(more)(x)}, "counts": obj{}, "totals": obj{}, "awaiting_confirmation": []any{}})
-	}
+	fixed := edits{fixes: jobs(replaced("a", "Paper Moons (2019)", 9*time.Hour), replaced("b", "Harbour Lights (2017)", 33*time.Hour)),
+		"/purge": set(obj{"items": []any{held("a", now.Add(327*time.Hour)), held("b", now.Add(303*time.Hour))}})}
 	noServer := set(obj{"media_server": obj{"source": "none", "url": "", "api_key_set": false, "editable": true, "version_known": false}})
 	noDevice, noReport := set(obj{"devices": []any{}}), set(obj{"reports": []any{}})
-	left := map[string]string{"dpd_setup": "allowed", "dpd_share_ask": "asked"}
 	return []view{
-		{name: "step-1-account", title: "Step 1: your account", page: "#/setup?s=0", edits: fresh(nil)},
-		{name: "step-2-server", title: "Step 2: the media server", page: "#/setup", edits: fresh(edits{setup: noServer, media: noDevice, "/reports": noReport}),
-			next: map[string]string{"PUT /settings/media-server": "step-2-connected"}},
-		{name: "step-2-connected", title: "Step 2: connected", page: "#/setup?s=1", edits: fresh(edits{media: noDevice, "/reports": noReport})},
-		{name: "step-3-device", title: "Step 3: the device", page: "#/setup?s=2", edits: fresh(edits{media: noDevice, "/reports": noReport})},
-		{name: "step-4-forecast", title: "Step 4: the forecast question", page: "#/setup?s=3", edits: fresh(edits{"/settings/forecast": set(obj{"answered": false, "enabled": false, "set_by": "settings"})})},
-		{name: "step-5-report", title: "Step 5: what was found", page: "#/setup?s=4", edits: fresh(edits{"/settings/forecast": set(obj{"answered": true})})},
-		{name: "step-6-originals", title: "Step 6: the originals", page: "#/setup?s=5", edits: fresh(edits{"/settings/forecast": set(obj{"answered": true})})},
-		{name: "step-7-consent", title: "Step 7: the test fixes", page: "#/setup?s=6", edits: answered(edits{"/settings/forecast": set(obj{"answered": true})}),
-			next: map[string]string{"POST /first-fix": "step-8-alert"}},
-		{name: "step-7-no-space", title: "Step 7: not enough space", page: "#/setup?s=6", edits: answered(edits{"/settings/forecast": set(obj{"answered": true}),
-			ff: firstFix(now, obj{"can_allow": false, "why_not": []any{obj{"code": "no_space", "message": "the smallest test film needs 21 GB more free space on " + demoLibrary + "/movies"}},
-				"space": []any{obj{"root": demoLibrary + "/movies", "roots": []any{demoLibrary + "/movies"}, "scratch": true, "free_bytes": 95_000_000_000, "floor_bytes": 50_000_000_000,
-					"need_bytes": 66_000_000_000, "short_bytes": 21_000_000_000}}})})},
-		{name: "step-8-alert", title: "After \"allow\": a message when ready", page: "#/setup?s=7", edits: allowed(edits{"/settings/forecast": set(obj{"answered": true})})},
-		{name: "home-setup", title: "Home: set-up put off", page: "#/home", browser: map[string]string{"dpd_setup": "later"}, edits: fresh(edits{setup: noServer, media: noDevice, "/reports": noReport})},
-		{name: "home-scanning", title: "Home: no check yet", page: "#/home", edits: fresh(edits{"/reports": noReport})},
-		{name: "home-reading", title: "Home: the films are being read", page: "#/home", edits: fresh(edits{ff: firstFix(now, obj{"films": []any{}, "can_allow": false}),
-			"/analyses": set(obj{"analyses": []any{obj{"id": "a", "source_id": "f1", "state": "running"}, obj{"id": "b", "source_id": "f2", "state": "queued"}}})})},
-		{name: "home-originals", title: "Home: the originals question is open", page: "#/home", edits: fresh(edits{ff: firstFix(now, obj{"can_allow": false,
-			"why_not": []any{obj{"code": "originals_unanswered", "message": "say first what happens to the originals"}}})})},
-		{name: "home-consent", title: "Home: before the consent", page: "#/home", edits: answered(nil), next: map[string]string{"POST /first-fix": "home-tonight"}},
-		{name: "home-stayed", title: "Home: stayed with the report", page: "#/home", browser: map[string]string{"dpd_setup": "report_only", "dpd_share_ask": "due"}, edits: answered(nil)},
-		{name: "home-tonight", title: "Home: tonight", page: "#/home", browser: left, edits: allowed(edits{fixes: job("queued", nil)})},
-		{name: "home-running", title: "Home: a fix runs", page: "#/home", browser: left, edits: allowed(edits{fixes: job("running", nil)})},
-		{name: "home-morning", title: "Home: the morning after", page: "#/home", browser: left, edits: func() edits {
-			m := edits{originals: replaces, placement: replacesP, ff: firstFix(now, obj{"allowed": true, "accepted": "card"}), decisions: onlyCanary}
-			return m
-		}()},
-		{name: "home-steady", title: "Home: nothing asks", page: "#/home", browser: left, edits: allowed(edits{
-			fixes: job("done", obj{"canary_state": "passed", "finished_at": now.Add(-9 * time.Hour)})})},
-		{name: "home-failed", title: "Home: a fix did not finish", page: "#/home", browser: left, edits: allowed(edits{
-			fixes: job("failed", obj{"reason": "the copy did not pass its checks, so it was not published", "finished_at": now.Add(-9 * time.Hour)})})},
-		{name: "home-fixes-off", title: "Home: fixes are off", page: "#/home", edits: fresh(edits{"/health": set(obj{"fixes": obj{"on": false, "off": []any{obj{"code": "library_read_only", "reason": "read-only"}}}})})},
-		{name: "home-error", title: "Home: something could not be read", page: "#/home", edits: allowed(edits{fixes: nil})},
-		{name: "home-not-owner", title: "Home: not the owner", page: "#/home", edits: answered(edits{"/whoami": to(obj{"name": "tablet", "role": "read"})})},
+		{name: "step-2-server", title: "Step 2: the media server", page: "#/setup", edits: merge(fresh, edits{setup: noServer, media: noDevice, "/reports": noReport}),
+			next: map[string]string{"PUT /settings/media-server": "step-3-device"}},
+		{name: "step-3-device", title: "Step 3: the device", page: "#/setup?s=2", edits: merge(fresh, edits{media: noDevice, "/reports": noReport}),
+			next: map[string]string{"POST /devices": "step-4-question"}},
+		{name: "step-4-question", title: "Step 4: the question", page: "#/setup?s=3", edits: fresh, next: map[string]string{"PUT /settings/replace": "home-working"}},
+		{name: "step-4-torrents", title: "Step 4: nothing tells about torrents", page: "#/setup?s=3", edits: merge(fresh, edits{answer: replaceIs("", obj{"ask_torrents": true})})},
+		{name: "step-4-blocked", title: "Step 4: the folders cannot replace", page: "#/setup?s=3", edits: merge(fresh, edits{answer: replaceIs("", obj{"libraries": []any{
+			obj{"root": demoLibrary + "/movies", "choice": "report_only", "blocked": "filesystem", "why": "its filesystem refused to swap two files safely"}}})})},
+		{name: "step-4-expired", title: "Step 4: older originals would go", page: "#/setup?s=3", edits: merge(fresh, edits{answer: replaceIs("", obj{"expired": obj{"count": 3, "bytes": 120_000_000_000}})})},
+		{name: "home-setup", title: "Home: no device", page: "#/home", edits: merge(fresh, edits{media: noDevice, "/reports": noReport})},
+		{name: "home-question", title: "Home: the question is open", page: "#/home", edits: fresh, next: map[string]string{"PUT /settings/replace": "home-working"}},
+		{name: "home-checking", title: "Home: the library is being read", page: "#/home", edits: merge(yes, edits{"/reports": noReport, run: stage("checking", nil)})},
+		{name: "home-reading", title: "Home: the films are being read", page: "#/home", edits: merge(yes, edits{run: stage("reading", obj{"unread": 12})})},
+		{name: "home-working", title: "Home: a film waits its turn", page: "#/home", edits: merge(yes, edits{fixes: jobs(job("queued", nil))})},
+		{name: "home-running", title: "Home: a fix runs", page: "#/home", edits: merge(yes, edits{fixes: jobs(job("running", nil), job("queued", obj{"id": "n"}))})},
+		{name: "home-blocked", title: "Home: not enough space", page: "#/home", edits: merge(yes, edits{run: stage("blocked", obj{"code": "no_space", "message": "the smallest test film needs 21 GB more free space"})})},
+		{name: "home-not-found", title: "Home: the files are elsewhere", page: "#/home", edits: merge(yes, edits{run: stage("blocked", obj{"code": "files_not_found", "message": "/data/movies/A Film (2024)/A Film (2024).mkv"})})},
+		{name: "home-stopped", title: "Home: a person pressed Stop", page: "#/home", edits: merge(yes, edits{run: stage("paused", nil)})},
+		{name: "home-morning", title: "Home: the morning after", page: "#/home", edits: edits{originals: replaces, placement: replacesP, workPath: closed, answer: replaceIs("yes", nil), run: stage("going", nil), decisions: onlyCanary}},
+		{name: "home-steady", title: "Home: nothing asks", page: "#/home", edits: merge(yes, fixed)},
+		{name: "home-listing", title: "Home: list only", page: "#/home", edits: no},
+		{name: "home-paused", title: "Home: list only, originals held", page: "#/home", edits: merge(no, fixed)},
+		{name: "home-custom", title: "Home: custom per library", page: "#/home", edits: merge(yes, edits{answer: replaceIs("custom", nil), run: stage("off", nil)})},
+		{name: "home-failed", title: "Home: a fix did not finish", page: "#/home", edits: merge(yes, edits{fixes: jobs(job("failed", obj{"reason": "the copy did not pass its checks, so it was not published", "finished_at": now.Add(-9 * time.Hour)}))})},
+		{name: "home-fixes-off", title: "Home: fixes are off", page: "#/home", edits: merge(yes, edits{"/health": set(obj{"fixes": obj{"on": false, "off": []any{obj{"code": "library_read_only", "reason": "read-only"}}}})})},
+		{name: "home-error", title: "Home: something could not be read", page: "#/home", edits: merge(yes, edits{fixes: nil})},
+		{name: "home-not-owner", title: "Home: not the owner", page: "#/home", edits: merge(yes, edits{"/whoami": to(obj{"name": "tablet", "role": "read"})})},
+		{name: "settings", title: "Settings", page: "#/settings", edits: yes},
+		{name: "settings-connected", title: "Settings: everything connected", page: "#/settings", edits: merge(yes, edits{"/settings/connections": func(a any) any { return a }})},
+		{name: "library", title: "Library", page: "#/library"},
+		{name: "report", title: "What can be fixed", page: "#/report"},
+		{name: "activity", title: "Activity", page: "#/activity"},
+		{name: "plans", title: "Activity: plans", page: "#/activity?t=plans"},
+		{name: "history", title: "Activity: history", page: "#/activity?t=history"},
+		{name: "plan", title: "One plan", page: "#/plans/demo-plan-1"},
+		{name: "decisions", title: "Open questions", page: "#/decisions"},
+		{name: "devices", title: "Devices", page: "#/devices"},
+		{name: "help", title: "Help", page: "#/help"},
+		{name: "settings-advanced", title: "Settings: advanced", page: "#/settings", browser: map[string]string{"dpd_settings_advanced": "1"}, edits: yes},
 	}
 }
 

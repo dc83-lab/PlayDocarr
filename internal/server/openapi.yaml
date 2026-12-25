@@ -1164,7 +1164,7 @@ paths:
   /fixes/queue:
     delete:
       x-dpd-role: owner
-      summary: Cancel every queued fix and stop the running fix; its partial copy is discarded and the original is untouched. Cancelled fixes and outcomes are kept.
+      summary: "Cancel every queued fix and stop the running fix; its partial copy is discarded and the original is untouched. Cancelled fixes and outcomes are kept. After a yes to PUT /settings/replace nothing new starts by itself either, until POST /settings/replace/run."
       responses:
         "200": {description: dropped — how many fixes were ended (queued fixes cancelled, plus the running one stopped)}
         "503": {description: this server runs without fixes}
@@ -2726,8 +2726,8 @@ paths:
     get:
       x-dpd-role: read
       summary: >
-        Whether this service prepares shareable player results (off by default; first setup asks
-        once, with the question given here word for word). The service never sends them: the
+        Whether this service prepares shareable player results (off by default; Settings asks,
+        with the question given here word for word). The service never sends them: the
         person reviews each report and posts it themself through the issue form at form_url.
       responses:
         "200":
@@ -3067,6 +3067,74 @@ paths:
         "403": {description: "error person_only with fields [retention_days, auto_purge, add_audio_tracks and/or member_disk_replace]: how long what may be deleted is kept, the consent to delete by itself, the approval of added audio tracks, and replacing through a pool's disk are changed only by the owner in person; a request labelled X-DPD-Client: mcp is refused"}
         "404": {description: "error unknown_library: no configured library root has this id"}
         "409": {description: "error preset_not_allowed with fields [preset]: side_by_side on a library whose stored filesystem probe refused both no-overwrite ways to publish a copy (rename without replace and link); or a change to a replace preset on a library whose stored probe does not allow it (the message gives the reason; on a pool that can replace only through its disks, member_disk_replace must be on). Error member_disk_not_possible with fields [member_disk_replace]: it was turned on where the stored probe does not qualify the pool (not probed, not a mergerfs pool, a disk not visible; the message gives the reason)"}
+  /settings/replace:
+    get:
+      x-dpd-role: read
+      summary: >
+        The one question: are the files the device cannot play replaced?
+        (docs/decisions/2026-12-23-one-question-interface.md)
+      responses:
+        "200":
+          description: the answer in force, read from the libraries' own settings
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ReplaceAnswer"}
+    put:
+      x-dpd-role: owner
+      summary: >
+        Answer it for every library, saved in one write or not at all. Yes: every library that can
+        replaces film by film as seeding allows, keeps the original for its undo days and then deletes
+        it by itself; it is the lossless consent too, and the service goes on by itself with one test
+        film per kind of fix. Stopping the queue (DELETE /fixes/queue) pauses it until
+        POST /settings/replace/run or the next yes. No:
+        every library only reports, and no purge, a person's included, deletes an original held from
+        before; a request for one film's original still does. A person's only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [answer]
+              properties:
+                answer: {type: string, enum: ["yes", "no"]}
+                torrents_in_library: {type: boolean, description: "needed with yes while ask_torrents is true; true leaves those libraries as reports only"}
+                expired_shown: {type: integer, description: "expired.count as the person was shown it"}
+      responses:
+        "200":
+          description: the answer as now in force
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ReplaceAnswer"}
+        "400": {description: "error bad_request or invalid_settings"}
+        "403": {description: "error person_only: an agent cannot answer it"}
+        "409": {description: "nothing was saved; error torrents_question (torrents_in_library is needed), expired_originals (more originals would go at once than expired_shown; expired has the count and bytes), no_library_can_replace (the message says why) or replace_gate_closed"}
+  /settings/replace/run:
+    get:
+      x-dpd-role: read
+      summary: Where the service stands after a yes
+      responses:
+        "200":
+          description: its last look
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [stage]
+                properties:
+                  stage: {type: string, enum: ["off", no_device, checking, reading, paused, blocked, going], description: "off = no yes, or fixes are off; paused = a person stopped the queue after the yes; blocked = code and message say what keeps the next film from starting (code files_not_found: message is one path of the media server's, with no file here)"}
+                  code: {type: string}
+                  message: {type: string}
+                  unread: {type: integer, description: films still to be read}
+                  at: {type: string, format: date-time}
+    post:
+      x-dpd-role: owner
+      summary: >
+        Go on after the queue was stopped (stage paused). No library's settings change; what the
+        stop ended may start again, films undone or failed since the yes do not. A person's only; without a pause it changes nothing.
+      responses:
+        "200": {description: it goes on}
+        "403": {description: "error person_only: an agent cannot start again what a person stopped"}
   /settings/originals:
     get:
       x-dpd-role: read
@@ -3461,6 +3529,30 @@ paths:
         "503": {description: "unavailable"}
 components:
   schemas:
+    ReplaceAnswer:
+      type: object
+      required: [answer, undo_days, libraries, ask_torrents, expired]
+      properties:
+        answer: {type: string, enum: ["yes", "no", custom, ""], description: "custom = the libraries differ or keep both files; empty = not answered"}
+        undo_days: {type: integer, description: the shortest undo time in days of the libraries a yes makes replace}
+        ask_torrents: {type: boolean, description: nothing here tells whether a torrent app downloads straight into a library, so a yes needs torrents_in_library}
+        expired:
+          type: object
+          description: originals held from before, past their undo time, that a yes would let the service delete
+          properties:
+            count: {type: integer}
+            bytes: {type: integer}
+        libraries:
+          type: array
+          items:
+            type: object
+            required: [root, choice]
+            properties:
+              root: {type: string}
+              choice: {type: string, enum: [report_only, keep_both, replace]}
+              blocked: {type: string, enum: [filesystem, torrents], description: absent when the library can replace}
+              why: {type: string}
+              ask_torrents: {type: boolean}
     Setup:
       type: object
       description: >
@@ -3619,7 +3711,7 @@ components:
             settings = it is not set, and the stored setting decides (off until turned on).
         answered:
           type: boolean
-          description: a person has set the stored setting, on or off; false = never, and the first-run wizard still asks
+          description: a person has set the stored setting, on or off; false = never
     ShareSettings:
       type: object
       properties:
@@ -3696,7 +3788,23 @@ components:
         name: {type: string}
         url: {type: string}
         api_key_set: {type: boolean}
-        path_map: {type: string, description: "arr_prefix=local_prefix;… (the PLAYDOCARR_PATH_MAP syntax): the *arr's paths as this machine sees them"}
+        path_map: {type: string, description: "arr_prefix=local_prefix;… (the PLAYDOCARR_PATH_MAP syntax): the *arr's paths as this machine sees them. Empty is usual: the service then finds the folders itself and checks them on files (paths)"}
+        paths:
+          type: object
+          nullable: true
+          description: how the last read matched the *arr's folders to this machine's; null before one
+          properties:
+            state: {type: string, enum: [given, same, found, unknown], description: "given = path_map is used; same = both see the same paths; found = worked out and checked on files; unknown = some folder could not be matched"}
+            folders:
+              type: array
+              items:
+                type: object
+                properties:
+                  folder: {type: string, description: as the *arr names it}
+                  local: {type: string, description: "here; absent when not known"}
+                  matched: {type: integer}
+                  checked: {type: integer}
+                  why: {type: string, enum: [not_here, few_files, unclear]}
         rescan_after_fix: {type: boolean, description: "ask the *arr to rescan the item after a fix or an undo (default true)"}
         import_hint: {type: boolean, description: "accept the *arr's On Import webhook as a hint (default false)"}
         webhook_secret_set: {type: boolean}
@@ -4865,11 +4973,12 @@ components:
               type: string
               enum: [copy_direct, copy_converted, original_played, nothing]
               description: >
-                The strongest of what was seen: copy_direct — the copy's own source on an app bound to the device,
+                The strongest of what was seen: copy_direct — the copy's own source on a player bound to the device (with
+                none bound: on its profile's app, except a player bound to another device or marked not mine),
                 played directly (video and audio untouched, not paused) over two of the app's own check-ins at
                 least 30 s apart (a session gone after a single check-in does not count; Plex, which reports no
-                check-ins: two sightings 30 s apart with the position moving on); a direct sighting on an app no
-                longer bound to the device counts for nothing and moves to unbound, in every read of the decision
+                check-ins: two sightings 30 s apart with the position moving on); a direct sighting on a
+                player that no longer counts for the device counts for nothing and moves to unbound, in every read of the decision
                 (one, the list, the Inbox) with summary worked out again, and in its closed record, so the audit's
                 tightened never rests on it; a direct sighting from the app bound since counts without a restart;
                 copy_converted — the copy played there, not fully direct;
@@ -4898,6 +5007,7 @@ components:
             direct: {$ref: "#/components/schemas/Sighting"}
             converted: {$ref: "#/components/schemas/Sighting"}
             original: {$ref: "#/components/schemas/Sighting"}
+            elsewhere: {$ref: "#/components/schemas/Sighting", description: "the copy played directly on another device; counts for nothing"}
             unbound:
               type: array
               description: direct sightings set aside because their app is no longer bound to the device; kept for the record, they back no answer

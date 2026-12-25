@@ -26,6 +26,7 @@ const (
 	SeenCopyDirect    = "copy_direct"     // the copy played directly on the device
 	SeenCopyConverted = "copy_converted"  // the copy played there, not fully direct
 	SeenOriginal      = "original_played" // only the original played there since the copy was listed
+	SeenElsewhere     = "elsewhere"       // the copy played directly, but on another device; never a summary
 	SeenNothing       = "nothing"         // no playback of this film there since the copy was listed
 	// SeenCopyPlaying is a sighting of the copy on the device that is not yet
 	// either of the above (the tightened rule has not seen enough): it only
@@ -82,9 +83,12 @@ type Seen struct {
 	Direct    *Sighting `json:"direct,omitempty"`
 	Converted *Sighting `json:"converted,omitempty"`
 	Original  *Sighting `json:"original,omitempty"`
-	// Unbound keeps the direct sightings set aside because their app is no
-	// longer bound to the device (dropUnbound): kept for the record, they
-	// count for nothing, and a sighting on an app bound now may take Direct.
+	// Elsewhere: the copy played directly on another device. It counts for
+	// nothing and only says why a "played right" was not taken.
+	Elsewhere *Sighting `json:"elsewhere,omitempty"`
+	// Unbound keeps the direct sightings set aside because their player no
+	// longer counts for the device (dropUnbound): kept for the record, they
+	// count for nothing, and a sighting on one that counts now may take Direct.
 	Unbound []Sighting `json:"unbound,omitempty"`
 	// PromptedAt: when the question was asked again because the copy was
 	// first seen playing; RemindAt the reminder day, RemindedAt when it was
@@ -97,12 +101,10 @@ type Seen struct {
 	OldRuleAt time.Time `json:"old_rule_at,omitzero"`
 }
 
-// dropUnbound sets aside a direct sighting on an app no longer bound to the
-// device (bound: the client names bound now) into Unbound, and says whether
-// it did. A sighting stored without its app's client name (an older
-// version's) is left as it is: which app it came from is not known.
-func (s *Seen) dropUnbound(bound map[string]bool) bool {
-	if s.Direct == nil || s.Direct.Client == "" || bound[s.Direct.Client] {
+// dropUnbound sets aside a direct sighting that no longer counts for the
+// device (counts: testCounts) into Unbound, and says whether it did.
+func (s *Seen) dropUnbound(counts func(Sighting) bool) bool {
+	if s.Direct == nil || counts(*s.Direct) {
 		return false
 	}
 	s.Unbound = append(s.Unbound, *s.Direct)
@@ -110,10 +112,13 @@ func (s *Seen) dropUnbound(bound map[string]bool) bool {
 	return true
 }
 
-// testBound is the set of apps bound now to the device of a test's plan;
-// ok is false when it is not known (no plan, or reading it failed), and then
-// no sighting is set aside (a service that knows no bindings sets none aside).
-func (s *Service) testBound(rec fixqueue.Record) (map[string]bool, bool) {
+// testCounts says which direct sightings count now for the device of a test's
+// plan: one on a player the device hears (Config.Hears), and one stored without
+// its player on an app bound to the device. One stored without its app's name
+// too (an older version's) counts: which app it came from is not known. ok is
+// false when nothing is known (no plan, or reading it failed), and then no
+// sighting is set aside (a service that knows no bindings sets none aside).
+func (s *Service) testCounts(rec fixqueue.Record) (func(Sighting) bool, bool) {
 	if rec.PlanID == "" || s.cfg.BoundClients == nil {
 		return nil, false
 	}
@@ -126,16 +131,27 @@ func (s *Service) testBound(rec fixqueue.Record) (map[string]bool, bool) {
 		s.cfg.Logf("plans: the apps bound to the device of test %s: %v", rec.ID, err)
 		return nil, false
 	}
-	return bound, true
+	var hears func(string) bool
+	if s.cfg.Hears != nil {
+		if hears, err = s.cfg.Hears(p.DeviceID); err != nil {
+			s.cfg.Logf("plans: the players of the device of test %s: %v", rec.ID, err)
+			return nil, false
+		}
+	}
+	return func(sg Sighting) bool {
+		if hears != nil && sg.PlayerID != "" {
+			return hears(sg.PlayerID)
+		}
+		return sg.Client == "" || bound[sg.Client]
+	}, true
 }
 
-// decisionBound is testBound for a test question: the apps bound now to the
-// device of its plan, and whether that is known.
-func (s *Service) decisionBound(d Decision) (map[string]bool, bool) {
+// decisionCounts is testCounts for a test question.
+func (s *Service) decisionCounts(d Decision) (func(Sighting) bool, bool) {
 	if d.Kind != KindCanary {
 		return nil, false
 	}
-	return s.testBound(fixqueue.Record{ID: d.FixID, PlanID: d.PlanID})
+	return s.testCounts(fixqueue.Record{ID: d.FixID, PlanID: d.PlanID})
 }
 
 // setAsideUnbound shows a test question as the bindings stand now: a direct
@@ -146,13 +162,13 @@ func (s *Service) setAsideUnbound(d Decision) Decision {
 	if d.Seen == nil || d.Seen.Direct == nil {
 		return d
 	}
-	bound, known := s.decisionBound(d)
+	counts, known := s.decisionCounts(d)
 	if !known {
 		return d
 	}
 	seen := *d.Seen
 	seen.Unbound = slices.Clone(seen.Unbound)
-	if seen.dropUnbound(bound) {
+	if seen.dropUnbound(counts) {
 		seen.settle()
 		d.Seen = &seen
 	}
@@ -428,12 +444,12 @@ func (s *Service) TestSeen(rec fixqueue.Record, what string, sg Sighting) bool {
 	if len(rows) == 0 {
 		return false
 	}
-	// A direct sighting counts only from an app bound to the device now: one
+	// A direct sighting counts only from a player the device hears now: one
 	// told after its app was unbound (a clean stop read late) is not kept, and
-	// a stored one whose app is no longer bound is set aside, so a sighting on
-	// the app bound now can take its place.
-	bound, known := s.testBound(rec)
-	if known && what == SeenCopyDirect && sg.Client != "" && !bound[sg.Client] {
+	// a stored one that no longer counts is set aside, so a sighting on a
+	// player that does can take its place.
+	counts, known := s.testCounts(rec)
+	if known && what == SeenCopyDirect && !counts(sg) {
 		return false
 	}
 	counted := false
@@ -451,7 +467,7 @@ func (s *Service) TestSeen(rec fixqueue.Record, what string, sg Sighting) bool {
 				early = true
 				return nil, nil
 			}
-			changed := known && b.Seen.dropUnbound(bound)
+			changed := known && b.Seen.dropUnbound(counts)
 			keep := func(p **Sighting) {
 				if *p == nil {
 					x := sg
@@ -465,11 +481,13 @@ func (s *Service) TestSeen(rec fixqueue.Record, what string, sg Sighting) bool {
 				keep(&b.Seen.Converted)
 			case SeenOriginal:
 				keep(&b.Seen.Original)
+			case SeenElsewhere:
+				keep(&b.Seen.Elsewhere)
 			case SeenCopyPlaying:
 			default:
 				return nil, fmt.Errorf("%w: %q is not something seen", ErrBadRequest, what)
 			}
-			if what != SeenOriginal && b.Seen.PromptedAt.IsZero() {
+			if what != SeenOriginal && what != SeenElsewhere && b.Seen.PromptedAt.IsZero() {
 				b.Seen.PromptedAt, prompt, changed = s.cfg.Now(), true, true
 			}
 			if !changed {

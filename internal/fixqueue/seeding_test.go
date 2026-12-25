@@ -192,3 +192,15 @@ func TestKeptOriginalSaysWhichSignalHeldIt(t *testing.T) {
 		})
 	}
 }
+
+// One link while qBittorrent cannot be read: the note promises no replace.
+func TestReplaceAfterSeedingUnreadQBittorrentPromisesNothing(t *testing.T) {
+	r, _, turn, lr := laterRig(t)
+	r.setSeeding(func(seeding.File) seeding.Answer { return seeding.Unread("unreachable") })
+	os.Remove(filepath.Join(r.scratch, "torrent-A.mkv")) // one link now
+	for range 3 {
+		if got := turn(); got != nil || lr().SingleLinkScans != 0 || lr().Note != "qBittorrent could not be read: unreachable; the copy stays side by side" {
+			t.Fatalf("%v %+v", got, lr())
+		}
+	}
+}

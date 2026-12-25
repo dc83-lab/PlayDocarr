@@ -141,14 +141,24 @@ func TestUIUntestedServerVersionLine(t *testing.T) {
 	defer s.Close()
 	js := get(t, s.URL, "/app.js")
 	mustContain(t, "app.js", js,
-		"if (ms.source === 'none' || !ms.version_known || ms.version_tested) return '';",
-		"has not been tested with this release: ${ms.untested_allowed",
-		"`reports only (tested: ${esc(tested)}).`",
+		"has not been tested with this release (tested: ${esc(tested)}): ${m.untested_allowed",
+		"'reports only; fixes are refused until it runs a tested version,",
 		"server_version_untested: 'the media server runs a version this release was not tested with",
-		// Settings → Media server names the version either way.
+		// Settings → Connections names the version either way.
 		"${sessionsRefusedNote('ms-sessions-refused')}${serverVersionLine(m)}",
 		"Version ${esc(m.version)}, tested with this release.")
-	if body := slice(t, js, "screens.home = async v => {", "\n};\n"); strings.Count(body, "versionUntestedNote()") != 1 {
-		t.Error("Home does not show the untested-version line once")
+	// Home never says "Replacing" while such a server makes it report only.
+	var out struct{ State, Line, Card, Allowed string }
+	runUI(t, `
+const ms = o => Object.assign({source: 'saved', version_known: true, version: '4.<9>'}, o), yes = {answer: 'yes', undo_days: 14, libraries: []}, rep = {results: [], summary: {}};
+S.fixes = {fixes: []};
+const f = homeFacts(ms(), rep, {fxOn: true}, yes, null, {ds: []}, '');
+out = {State: homeState(f), Line: homeStatus(f, {}, null), Card: mainCard(homeState(f), f), Allowed: homeState(homeFacts(ms({untested_allowed: true}), rep, {fxOn: true}, yes, null, {ds: []}, ''))};
+`, &out)
+	if out.State != "untested" || out.Allowed != "steady" {
+		t.Errorf("%+v", out)
 	}
+	mustContain(t, "the status line", out.Line, "Report only · server version untested")
+	mustContain(t, "the card", out.Card, "4.&lt;9&gt;")
+
 }

@@ -139,17 +139,10 @@ func (s *Server) acceptCard(reportID, deviceID string) error {
 	if err != nil {
 		return storeError{err}
 	}
-	yes, now := true, s.now().UTC().Truncate(time.Second)
-	var u workUpdate
-	u.LosslessConsent = &struct {
-		Granted *bool   `json:"granted"`
-		Note    *string `json:"note"`
-	}{Granted: &yes}
-	ws = mergeWork(ws, u, now)
-	if err := ws.Validate(); err != nil {
+	if ws, c, err = acceptedNow(ws, c, s.now()); err != nil {
 		return err
 	}
-	c.AcceptedAt, c.ReportID, c.DeviceID = &now, reportID, deviceID
+	c.ReportID, c.DeviceID = reportID, deviceID
 	if err := s.saveDocs(map[string]any{SettingWork: ws, settingConsentCard: c}); err != nil {
 		return storeError{err}
 	}

@@ -651,6 +651,21 @@ type Config struct {
 	// unknown device. What a device remembers about a kind of fix counts only
 	// for these apps. Nil = no app is bound anywhere.
 	BoundClients func(deviceID string) ([]string, error)
+	// Hears says, by player id, whose playback counts for a test on the device
+	// now: its bound players or, with none bound, the players of its profile's
+	// app that are neither bound elsewhere nor marked not mine. Nil = the apps
+	// of BoundClients count.
+	Hears func(deviceID string) (func(playerID string) bool, error)
+	// YesStands: a person's standing yes covers the device, so the films held
+	// behind a test that passed are released with no second question; largest
+	// is the biggest of them (one above the nightly limit would block the
+	// queue unasked). Like the
+	// hooks around it, it is called with the plan lock held and must not call
+	// back into the Service. Nil = every release is asked.
+	YesStands func(deviceID string, largest int64) bool
+	// BindSeen binds a player to a device that has none bound, as a person says
+	// a test seen on that player played right. Nil = nothing is bound.
+	BindSeen func(deviceID, playerID string) error
 	// PlayerSettings names where the player app of a device keeps its own
 	// settings (its profile's player_settings): the zero value when the
 	// profile names none or the device is unknown. A problem's advice names
@@ -1770,6 +1785,13 @@ func (s *Service) Cancel(id string, by Actor) (Plan, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.stop(id, StateCancelled, string(fixqueue.StateCancelled), "its plan was cancelled", nil)
+}
+
+// RollBack ends a plan as RolledBack.
+func (s *Service) RollBack(id string) (Plan, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.stop(id, StateCancelled, string(fixqueue.StateCancelled), RolledBack, nil)
 }
 
 func (s *Service) stop(id, planState, itemState, why string, how closeAs) (Plan, error) {

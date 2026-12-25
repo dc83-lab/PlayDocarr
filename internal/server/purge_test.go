@@ -472,12 +472,12 @@ func TestThePageCarriesThePurge(t *testing.T) {
 		"api('/purge/runs', {method: 'POST', json: {dry_run: false, plan_hash: PURGE.plan || ''}})", "data-plan=", "plan_changed", "Retention purge: ${plural(copies, 'hidden copy', 'hidden copies')}, ${gb(el.size)} eligible; ${last}.",
 		"Delete ${el.orig ? 'what is eligible' : 'the eligible copies'} now</button>${disabledHint(pOff)}", "Delete ${plural(u.n, 'hidden name')} (${gb(u.size)}) now?", "Keep them", "This cannot be undone.",
 		"x.kind !== 'second_name'", "The run failed: ", "needs_person: ['bad', 'Needs you']", "${esc(x.reason || '')}", "waiting_idle",
-		"A retention purge you start may delete it from", "purge: 'A retention purge you started ended",
+		"A retention purge you start may delete it from", "purge: 'A cleanup you started has ended",
 		// An original the run deletes is named as one, never called untouched.
 		"released_original: 'Original you asked to delete'", "orig: e.filter(x => x.kind === 'released_original' || x.kind === 'held_original').length",
 		"(one you asked to delete, or a replaced one whose keep time is up): a deleted original cannot come back.", "${u.orig ? '' : ' The originals are untouched.'}",
 		"const pOff = S.me.role === 'owner' ? '' : 'Only the owner in person starts a purge.';",
-		`<section id="s-cleanup"><h2>Cleanup</h2><div id="cleanup" class="card mut">Loading…</div></section>`,
+		`'s-cleanup': '<div id="cleanup" class="mut">Loading…</div>'`,
 		"(Settings → Cleanup lists it until then)"} {
 		if !strings.Contains(js, want) {
 			t.Errorf("app.js lacks %q", want)

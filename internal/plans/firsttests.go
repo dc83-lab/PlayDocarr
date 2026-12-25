@@ -107,6 +107,10 @@ func (s *Service) approveTests(p *Plan, tests []string, by Actor) error {
 	return nil
 }
 
+// RolledBack is why the films of a plan ended whose consent did not hold until
+// all of it was queued: no person cancelled them.
+const RolledBack = "the consent card was not accepted: nothing of it was allowed"
+
 // commitTests finishes the plan of an accepted card: queued is the error of
 // queueing it. When a test is not queued or Commit fails, the plan is
 // cancelled and the error returned. The caller holds s.mu.
@@ -123,8 +127,7 @@ func (s *Service) commitTests(p Plan, req ProposeRequest, queued error) (Plan, e
 	if err == nil {
 		return p, nil
 	}
-	const why = "the consent card was not accepted: nothing of it was allowed"
-	undo := s.end(&p, StateCancelled, string(fixqueue.StateCancelled), why)
+	undo := s.end(&p, StateCancelled, string(fixqueue.StateCancelled), RolledBack)
 	if undo == nil {
 		p, undo = s.advance(p, nil)
 	}

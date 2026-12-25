@@ -242,15 +242,15 @@ func TestConnectorErrorsFallThrough(t *testing.T) {
 		var told []error
 		c := Checker{Imports: imp, Torrents: tor, OnQBit: func(err error) { told = append(told, err) }}
 		got := c.Check(context.Background(), File{Path: film, Size: 100, Links: 1})
-		if got.State != NotSeeding || got.Source != SourceLinks || len(got.Notes) != 1 ||
+		if got.State != NotKnown || got.Source != "" || len(got.Notes) != 1 ||
 			got.Notes[0] != "qBittorrent could not be read: unreachable" {
 			t.Fatalf("%+v", got)
 		}
 		if tor.reads["all"] != 0 || len(told) != 1 || told[0] == nil {
 			t.Fatalf("asked again after failing: %v %v", tor.reads, told)
 		}
-		if got.Fact().Quiet(1) != true || got.Fact().Quiet(2) {
-			t.Fatal("the link rule should decide")
+		if got.Fact().Quiet(1) || WithLinks(got, 1).State != NotKnown || WithLinks(got, 2).State != Seeding {
+			t.Fatal("one link says nothing while qBittorrent cannot be read")
 		}
 	})
 	t.Run("qBittorrent down, two links hold", func(t *testing.T) {

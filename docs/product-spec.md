@@ -55,7 +55,7 @@ while fixes wait holds the queue, `worker.waiting.reason` `server_version_untest
 is dropped). A newer server may list, group or scan a copy differently from what
 the fix and its checks expect, and that is the risk the refusal keeps out. `PLAYDOCARR_ALLOW_UNTESTED_SERVER=on`
 lets fixes run anyway (§3.1). Settings carries `version_tested`, `tested_versions` and
-`untested_allowed` under the media server, and Home shows one line once a version read from the
+`untested_allowed` under the media server, and Home says so once a version read from the
 server is untested ("<server> <version> has not been tested with this release: reports only", or
 "fixes run anyway" with the override on).
 
@@ -102,7 +102,7 @@ playback that does not meet this keeps the disagreement for the whole film, and 
 conversion with another reason, for a picture-subtitle track or with its track not named, or a direct
 playback whose subtitles are not known (older records name neither).
 
-**Forecast** — *Built (unreleased), off by default*, offered at first run and in Settings (§3.3). For a player that is
+**Forecast** — *Built (unreleased), off by default*, offered in Settings (§3.3). For a player that is
 ready (yours, films open in the app, its device report confirmed for the app version now in use),
 the service asks Jellyfin's dry run how each file would be played: direct or transcoded, for which
 reasons, and whether HDR is kept. Inside the work window, one question at a time; only local
@@ -176,7 +176,7 @@ plan's hash): approving the same plan twice queues each fix once.
 an agent proposes a plan for one named device (`POST /plans`, idempotent by key); lossless files are
 approved by the server only under consent, preset and tonight's limit (added audio tracks too, in a
 library approved for them, §3.4), lossy ones never; what waits
-for a person is a decision (`GET /decisions`, web page `#/decisions/<id>`, Home's *Needs you*).
+for a person is a decision (`GET /decisions`, web page `#/decisions/<id>`, Home's main card).
 The operator guide lists the routes, roles and refusal codes.
 
 ### 2.7 Fix primitives — first one *Built v0.5*, in this order
@@ -292,9 +292,11 @@ the film seen since only supports it).
 
 Answers (owner only; no agent tool answers): *played right* — when the copy was seen playing
 directly, the test passes (`canary_by: owner`), the device remembers the kind `confirmed` ("seen
-playing directly") and a `release` decision opens for the held films; otherwise (nothing seen, only
+playing directly") and the held films follow by themselves under a standing yes (*Yes, replace files*), else a `release` decision opens for them; otherwise (nothing seen, only
 the original played, or the copy converted) nothing is remembered and the question stays open with
-`unconfirmed_reason` (`not_seen`, `original_played`, `copy_converted`) in plain words. *Something was
+`unconfirmed_reason` (`not_seen`, `original_played`, `copy_converted`) in plain words. A device
+with no player bound (chosen by its TV profile) hears its profile's app, except a player bound to
+another device, and *played right* binds the player seen; a play elsewhere is only named. *Something was
 wrong* with a symptom ends only that kind's batch: the kind holds on the device in every open plan,
 a confirmed memory leaves confirmed, and a `wrong` decision offers advice by symptom (cheapest
 first; "another recipe: none in this version"), *test another* film, *don't offer* (`does_not_work`,
@@ -332,7 +334,8 @@ decision offers *Undo this fix* for that one copy (or *dismiss*: keep it). The w
 through that decision (Activity's canary card and `#/decisions/<id>`), the CLI with `playdocarr fix confirm` /
 `playdocarr fix reject`, the API with `POST /decisions/{id}/resolve` or `POST /fixes/{id}/confirm|reject`;
 only an owner answers, no agent tool does. The global Stop (`DELETE /fixes/queue`) is separate:
-every queued fix of every batch becomes `cancelled` and the running fix stops.
+every queued fix of every batch becomes `cancelled`, the running fix stops, and after a yes to replacing
+files nothing new starts by itself until the owner continues.
 
 A replaced original is purged only when **all** hold: the chosen time is up, every kind of fix its
 job applied is confirmed on the device, this very copy was seen playing directly there, no conflict
@@ -589,7 +592,7 @@ the fix attempt's job id (`<fix id>-<attempt>`). A publish that meets a conflict
 with a reason that says nothing was overwritten and where the verified copy was left; that copy is
 never discarded or attempted again by the queue. A replace that did not end cleanly is the exception: its
 reason says so instead, names no copy, and says where the original
-is when that is known. Notices and the *Needs you* card say "the original is unchanged" only of a fix
+is when that is known. Notices and the question on Home say "the original is unchanged" only of a fix
 that failed before putting its copy in the library had begun; of any other they point to Activity →
 History, which has the reason and the files' places. At `serve` start the placements an earlier run
 left unfinished are resumed in the background — the disk decides, not the journal — one log line
@@ -623,8 +626,7 @@ again with both counts back at zero. A person's Stop is not counted: it already 
 
 *Kept totals — Built (unreleased).* `GET /fixes` and `GET /purge` carry `totals`: the published
 copies in the library, the undone copies still under hidden names (eligible for the purge or
-waiting) and the originals held under hidden names, each as a count and bytes. Home's verdict block
-shows the published copies' bytes beside the originals' line; the purge card (Settings → Cleanup)
+waiting) and the originals held under hidden names, each as a count and bytes. The purge card (Settings → Cleanup)
 shows what the hidden names hold in all.
 
 *Undo of one fix — Built (unreleased); live run pending.* `POST /api/v1/fixes/{id}/undo`, the web
@@ -918,7 +920,7 @@ names and defaults are the decided design. Most saved settings can also be shown
 | `PLAYDOCARR_SCRATCH_DIR` | `<data dir>/scratch` | Temporary files. For conversions it must sit on the same disk as the library (*Planned* check), because the result is hard-linked into place. |
 | `PLAYDOCARR_SERVER` | `http://127.0.0.1:8787` | CLI and `playdocarr mcp` only: which service to talk to. |
 | `PLAYDOCARR_TELEGRAM_TOKEN` | empty | Telegram bot token for notifications, used when none is saved in Settings (§3.7). |
-| `TZ` | the system's zone (image: UTC) | Time zone the fix hours and breaks are read in, e.g. `Europe/Paris`. The zone data is built into the binary; a name it does not know is logged at start and the hours fall back to UTC. Settings → Fixing shows the server's time and zone next to the hours. |
+| `TZ` | the system's zone (image: UTC) | Time zone the fix hours and breaks are read in, e.g. `Europe/Paris`. The zone data is built into the binary; a name it does not know is logged at start and the hours fall back to UTC. Settings → Schedule & storage shows the server's time and zone next to the hours. |
 
 ### 3.2 Media server (web page or environment)
 | Setting | Default | What it is and why |
@@ -940,7 +942,7 @@ names and defaults are the decided design. Most saved settings can also be shown
 | Lossy fixes | always ask — *Built v0.5.5*: per request, for files named one by one, never a whole report | Fixed by design (decision D8); there is no setting that makes them automatic. The fix record keeps when, what is lost, the client label and the note. |
 | Added audio tracks | ask once per library — *Built (unreleased)*, on by default (`PLAYDOCARR_AUDIO_FIX=off` turns it off), the library approval off by default | The library's approval (§3.4) covers every film in it; after it an added track runs under the one-time lossless consent like a lossless fix, without asking per film (decision `2026-12-12-added-track-approved-per-library`: the fix removes nothing, and the copy is always kept beside the original). |
 | SRT subtitles beside the film | always ask — *Built (unreleased)*, off by default (`PLAYDOCARR_SRT_FIX`) | A lossy fix like any other: each film needs a person's yes, and the approval keeps what is lost (the subtitles' styling). |
-| Jellyfin's forecast — `forecast.enabled`, or env `PLAYDOCARR_FORECAST` | off — *Built (unreleased)*; asked once at first run | Whether the service asks Jellyfin's dry run, inside the work window, how files would play on a player whose app sent its device report (§2.2). Off by default, offered with an explicit yes: the trials justify offering it, not imposing it on an unknown server (decision `2026-12-11-forecast-default-off-offered`). Applies without a restart. The environment wins when set. API: `GET`/`PUT /api/v1/settings/forecast`; `playdocarr forecast status` shows it, `playdocarr settings` does not. |
+| Jellyfin's forecast — `forecast.enabled`, or env `PLAYDOCARR_FORECAST` | off — *Built* | Whether the service asks Jellyfin's dry run, inside the work window, how files would play on a player whose app sent its device report (§2.2). Off by default, offered with an explicit yes: the trials justify offering it, not imposing it on an unknown server (decision `2026-12-11-forecast-default-off-offered`). Applies without a restart. The environment wins when set. API: `GET`/`PUT /api/v1/settings/forecast`; `playdocarr forecast status` shows it, `playdocarr settings` does not. |
 | Agent may approve lossy | off — *Built v0.5*; enforced by the server on the agent operation `approve_lossy` | An AI agent can read, plan and run lossless fixes; approving loss stays with a person unless this is on. |
 | Agent may undo | on — *Built (unreleased)*; enforced by the server on the agent operation `undo_fix` | An AI agent may undo one fix at a time (the original is untouched, so a wrong undo costs a re-run); never a whole library. A person's setting: the agent tools cannot change it. |
 

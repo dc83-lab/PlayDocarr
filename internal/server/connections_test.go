@@ -16,6 +16,10 @@ import (
 func fakeArr(t *testing.T, appName, key string, calls *atomic.Int32) string {
 	t.Helper()
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.Header.Get("X-Api-Key") == key && (r.URL.Path == "/api/v3/movie" || r.URL.Path == "/api/v3/series") {
+			w.Write([]byte(`[]`)) // an empty library, read after a save
+			return
+		}
 		if r.URL.Path != "/api/v3/system/status" || r.Method != http.MethodGet {
 			w.WriteHeader(404)
 			return

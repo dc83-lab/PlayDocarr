@@ -34,6 +34,8 @@ const (
 	arrInstancesMax = 10
 	arrNameMaxLen   = 60
 	pathMapMaxLen   = 2000
+	// connReadWait is how long a save waits for a new connection's first list.
+	connReadWait = 4 * time.Second
 )
 
 // WebhookUsername is the username Radarr or Sonarr sends with the "On
@@ -157,7 +159,7 @@ func (s *Server) connectionsView(c Connections) map[string]any {
 	for _, a := range c.Arr {
 		list = append(list, map[string]any{
 			"id": a.ID, "kind": a.Kind, "name": a.Name, "url": withoutUserinfo(a.URL),
-			"api_key_set": a.APIKey != "", "path_map": a.PathMap,
+			"api_key_set": a.APIKey != "", "path_map": a.PathMap, "paths": s.arrPaths(a),
 			"rescan_after_fix": a.RescanAfterFix, "import_hint": a.ImportHint,
 			"webhook_secret_set": a.WebhookSecret != "", "webhook_path": webhookPath(a.ID),
 			"webhook_username": WebhookUsername, "last_check": s.connChecks.get(a.ID),
@@ -513,6 +515,10 @@ func (s *Server) putConnections(w http.ResponseWriter, r *http.Request) {
 	// now, drops its list (and the client in it) at once: no rescan or
 	// history read goes to the old one.
 	s.forgetArr(next.Arr)
+	// The new list is read now, so that the answer can say where its folders are here.
+	if unread := s.unreadArr(next.Arr); len(unread) > 0 && req.Arr != nil {
+		s.readArrPicked(r.Context(), connReadWait, unread)
+	}
 	out := s.connectionsView(next)
 	// A webhook secret made now is shown this once, so the owner can paste
 	// it into Radarr or Sonarr; afterwards only webhook_secret_set.

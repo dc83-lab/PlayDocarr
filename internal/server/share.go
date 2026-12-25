@@ -17,7 +17,7 @@ import (
 
 // Shareable player results (release plan E8; decision
 // docs/decisions/2026-12-11-share-results-person-sent.md). Off by default:
-// first setup asks once, Settings changes it. When on, the service builds the
+// Settings asks and changes it. When on, the service builds the
 // report (internal/share) and shows it; the person posts it themself through
 // the issue form. Nothing here opens an outbound connection.
 
@@ -37,8 +37,8 @@ const shareShownMax = 2000
 // title, profile id, app and app version are added to it as query values.
 const ShareFormURL = "https://github.com/dc83-lab/playdocarr/issues/new?template=player-results.yml"
 
-// SharePrepareQuestion is the first-setup question, word for word.
-const SharePrepareQuestion = "Prepare shareable player results and remind me when they differ from the shipped profile? " +
+// SharePrepareQuestion is the question Settings asks, word for word.
+const SharePrepareQuestion = "Prepare shareable player results? " +
 	"You review and post each report yourself."
 
 // shareOffMessage is the plain reason the report is refused while the

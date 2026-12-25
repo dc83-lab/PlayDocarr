@@ -1327,7 +1327,7 @@ func (w *Worker) ready(ctx context.Context) (Record, string, int64, work.Setting
 		return Record{}, "", 0, ws, false
 	}
 	if !ws.LosslessConsent.Granted {
-		return wait(WaitConsent, "lossless fixes need the one-time consent (Settings → Fixing)", time.Time{})
+		return wait(WaitConsent, "lossless fixes need the one-time consent (Settings → Schedule & storage)", time.Time{})
 	}
 	local, err := w.cfg.Locate(rec.ServerPath)
 	if err != nil {
@@ -1377,6 +1377,12 @@ func (w *Worker) ready(ctx context.Context) (Record, string, int64, work.Setting
 	}
 	if black, why, next := work.InBlackout(w.clock.Now(), ws); black {
 		return wait(WaitWindow, why, next)
+	}
+	if w.visibleFirst() {
+		w.cfg.Lane.Unwant(LaneName)
+		w.setWaiting(WaitOtherWork, "the film replaced last is being checked through the pool; the fix starts when it ends", time.Time{})
+		w.sleep(ctx, w.cfg.CheckEvery)
+		return Record{}, "", 0, ws, false
 	}
 	if !w.cfg.Lane.TryAcquire(LaneName, true) {
 		who := "file analysis is reading a file"

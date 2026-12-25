@@ -473,7 +473,7 @@ func TestPageAndSpecCarryFileAnalysis(t *testing.T) {
 	defer s.Close()
 	for path, wants := range map[string][]string{
 		"/": {"app.js", "icon.svg", "#/activity", "#/devices", "#/settings"},
-		"/app.js": {"Lossless fix", "Lossy — needs your approval", "/analyses/queue", "someone is watching", "await loadJobs(); if (gen === routeGen) panels();", "fixPanel(rep)", "/filesystem-probes", "Check again", "Read-only mode", "How to turn it on", "/observations", "installation", "/fixes/queue", "/confirm", "It played directly", "read-write",
+		"/app.js": {"Lossless fix", "Lossy — needs your approval", "/analyses/queue", "someone is watching", "await loadJobs(); if (gen === routeGen) panels();", "fixPanel(rep)", "/filesystem-probes", "Check again", "Report only", "How to turn it on", "/observations", "installation", "/fixes/queue", "/confirm", "It played directly", "read-write",
 			"evidenceHTML(x.evidence)", "Jellyfin's forecast", "Seen on your device", "General rules only", "HDR drops to SDR", "regressionHTML(x.regression, undoable(x))", "Copy plays worse",
 			"Jellyfin 12 no longer passes an app's device profile in its session, so Doctor reads the report the app itself sends.",
 			"Read this app's device report", "Yes, use this report", "await captureBoxes();", "/profile-capture", "'/confirm', {method: 'POST', json: {model:",
@@ -481,7 +481,7 @@ func TestPageAndSpecCarryFileAnalysis(t *testing.T) {
 			"Undo this fix", "'/undo', {method: 'POST'}", "Yes, undo this fix", "Keep the copy", "The original is untouched", "until a retention purge you start deletes it",
 			"${x.regression ? undoHTML(x) : ''}", "+ undoHTML(x) + origHTML(x) + origClosed(x) + problemHTML(x);", "wireUndo(FIXROWS, again)", "Copy undone"},
 		// Dark is the default theme since the v1 visual system; light is the media-query override.
-		"/app.css":  {"prefers-color-scheme: light", "--base:", "Instrument Serif"},
+		"/app.css":  {"prefers-color-scheme: light", "--base:", "system-ui"},
 		"/icon.svg": {"<svg", "CC0-1.0"},
 		"/api/v1/openapi.yaml": {"/analyses:", "/analyses/queue:", "lossy_needs_approval", "A path is never", "/fixes:", "/fixes/{id}/confirm:", "/fixes/preview:",
 			"    Evidence:\n", "    Regression:\n", "copy_format_not_supported", "#/components/schemas/Evidence", "#/components/schemas/Regression", "tile_note:", "grouping_forecast:", "source_order"},

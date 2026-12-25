@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dc83-lab/playdocarr/internal/arr"
+	"github.com/dc83-lab/playdocarr/internal/libpath"
 )
 
 // The Radarr and Sonarr library index: which library file each connected
@@ -117,6 +118,29 @@ func (s *Server) ArrIndex() *arr.Index {
 	s.arrIndex.mu.Lock()
 	defer s.arrIndex.mu.Unlock()
 	return s.arrIndex.ix
+}
+
+// arrPathMap is the path map in force for a connection: the one its last read
+// checked on files, else the one saved with it.
+func (s *Server) arrPathMap(a ArrConnection) (libpath.PathMap, error) {
+	s.arrIndex.mu.Lock()
+	p, ok := s.arrIndex.parts[a.ID]
+	s.arrIndex.mu.Unlock()
+	if ok && p.fp == arrFingerprint(a) {
+		return p.part.Instance.PathMap, nil
+	}
+	return a.ArrPathMap()
+}
+
+// arrPaths says how the last read matched a connection's folders; nil before one.
+func (s *Server) arrPaths(a ArrConnection) *arr.Paths {
+	s.arrIndex.mu.Lock()
+	defer s.arrIndex.mu.Unlock()
+	if p, ok := s.arrIndex.parts[a.ID]; ok && p.fp == arrFingerprint(a) {
+		paths := p.part.Paths
+		return &paths
+	}
+	return nil
 }
 
 // forgetArr keeps the index to the connections in conns: the list (and its
@@ -233,7 +257,7 @@ func (s *Server) readArrPicked(ctx context.Context, wait time.Duration, only map
 			notes = append(notes, ConnectionNote{Connection: a.ID, Kind: a.Kind, Code: f.Code, Message: f.Message()})
 			continue
 		}
-		in := arr.Instance{ID: a.ID, Kind: a.Kind, Name: a.Name, Client: arr.New(a.URL, a.APIKey, s.arrHTTP), PathMap: pm}
+		in := arr.Instance{ID: a.ID, Kind: a.Kind, Name: a.Name, Client: arr.New(a.URL, a.APIKey, s.arrHTTP), PathMap: pm, Roots: s.libraryRoots()}
 		h.mu.Lock()
 		if h.reads == nil {
 			h.reads, h.parts = map[string]*arrRead{}, map[string]arrPart{}

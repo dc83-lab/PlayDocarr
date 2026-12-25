@@ -54,7 +54,7 @@ func TestUIDeleteOriginal(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"return fx + await analysesHTML('history') + originalsHTML(); },", "wireOriginals(draw);",
+		"return fx + originalsHTML() + await analysesHTML('history'); },", "wireOriginals(draw);",
 		"+ undoHTML(x) + origHTML(x) + origClosed(x) + problemHTML(x)", "Promise.all([openDecisions(), plansList(tab === 'plans' ? 50 : 10), loadOriginals()])",
 		// While the gate is shut, a kept copy says "Delete original" is not offered, on Activity and Library alike.
 		"Delete original: not offered in this version.", "undoHTML(fx) + origHTML(fx) + origClosed(fx) + problemHTML(fx)",

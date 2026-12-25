@@ -16,6 +16,9 @@ type Instance struct {
 	Name    string // the name the owner gave it
 	Client  *Client
 	PathMap libpath.PathMap // the *arr's paths → this machine's
+	// Roots are the library folders here. With them, ReadInstance works the
+	// path map out itself where none is given or the given one finds no file.
+	Roots []string
 }
 
 // Entry is what an *arr says about one library file it manages.
@@ -72,6 +75,7 @@ type Part struct {
 	Instance Instance
 	Entries  map[string]Entry // by local key
 	Read     time.Time        // when it was read
+	Paths    Paths            // how the paths were matched; Instance.PathMap is the map in force
 }
 
 // Build reads every instance's managed files: Radarr's films with a file,
@@ -111,21 +115,27 @@ func Assemble(built time.Time, parts []Part) *Index {
 // read a few at a time (seriesReaders); the first failure ends the read. It
 // only reads.
 func ReadInstance(ctx context.Context, in Instance, now time.Time) (Part, error) {
-	entries, err := readInstance(ctx, in)
+	files, err := readInstance(ctx, in)
 	if err != nil {
 		return Part{}, err
 	}
-	return Part{Instance: in, Entries: entries, Read: now}, nil
+	p := Part{Entries: map[string]Entry{}, Read: now}
+	in.PathMap, p.Paths = findPaths(files, in.PathMap, in.Roots)
+	p.Instance = in
+	for _, f := range files {
+		p.Entries[localKey(in.PathMap.Map(f.file))] = f.entry
+	}
+	return p, nil
 }
 
-func readInstance(ctx context.Context, in Instance) (map[string]Entry, error) {
-	out := map[string]Entry{}
-	add := func(arrPath string, e Entry) {
+func readInstance(ctx context.Context, in Instance) ([]managed, error) {
+	var out []managed
+	add := func(item, arrPath string, e Entry) {
 		if arrPath == "" {
 			return
 		}
 		e.Instance, e.Kind, e.ArrPath = in.ID, in.Kind, arrPath
-		out[localKey(in.PathMap.Map(arrPath))] = e
+		out = append(out, managed{item, arrPath, e})
 	}
 	switch in.Kind {
 	case KindRadarr:
@@ -142,7 +152,7 @@ func readInstance(ctx context.Context, in Instance) (map[string]Entry, error) {
 			if p == "" {
 				p = joinArr(m.Path, f.RelativePath)
 			}
-			add(p, Entry{ItemID: m.ID, FileID: f.ID, Size: f.Size})
+			add(m.Path, p, Entry{ItemID: m.ID, FileID: f.ID, Size: f.Size})
 		}
 	case KindSonarr:
 		series, err := in.Client.Series(ctx)
@@ -159,7 +169,7 @@ func readInstance(ctx context.Context, in Instance) (map[string]Entry, error) {
 				if p == "" {
 					p = joinArr(s.Path, f.RelativePath)
 				}
-				add(p, Entry{ItemID: s.ID, FileID: f.ID, Size: f.Size})
+				add(s.Path, p, Entry{ItemID: s.ID, FileID: f.ID, Size: f.Size})
 			}
 		}
 	default:

@@ -71,12 +71,11 @@ func TestUIDevicePickerUsesTheAPI(t *testing.T) {
 		"'Delete now — players and reports stay'",
 		// The rows and the add form exist only for an owner.
 		"${edit ? `<span class=\"row\" style=\"margin-left:auto\">",
-		"if (edit) h += `<div class=\"row\" style=\"margin-top:12px\"><input id=\"dvname\"",
+		"if (edit) h += `<details class=\"more\" data-fold=\"dvadd\"",
 		"if (!edit || p.state !== 'mine' || !p.profile_id) return '';",
 		"if (edit && DEVUI.edit === d.id)",
 		// Home and Library name the device, then its profile.
 		"For <a href=\"#/devices\">${deviceWords()}</a>.",
-		"rep.device_name ? `For ${esc(rep.device_name)} (${esc(rep.profile.name)})`",
 	} {
 		if !strings.Contains(js, want) {
 			t.Errorf("app.js does not contain %q", want)
@@ -98,7 +97,7 @@ func TestUIDeviceNamesEscaped(t *testing.T) {
 	field := regexp.MustCompile(`\b(d|d0|o|other|others\[0\]|b|rep)\.(name|profile_name|device|client|device_name)\b(\s*(?:===|!==|\?|\.toLowerCase))?`)
 	n := 0
 	for _, line := range strings.Split(js, "\n") {
-		if strings.Contains(line, "fitDevName(") { // a name sent to the API, not shown
+		if strings.Contains(line, "fitDevName(") || strings.Contains(line, "new Option(d.name") { // sent to the API, or set as text
 			continue
 		}
 		for _, loc := range field.FindAllStringSubmatchIndex(line, -1) {
@@ -176,7 +175,7 @@ func TestUIKnownPlayersFromTheServer(t *testing.T) {
 		"${fromServer.recent.map(k => box(k.id, knownWords(k), false, null)).join('')}", "${fromServer.older.map(k => box(",
 		// Active in the last 30 days first; the older ones are behind a toggle, never dropped.
 		"const KNOWN_DAYS = 30;", "return recent.length ? {recent, older} : {recent: older, older: []};",
-		"group('Older devices', older, words)", "<summary>Show older devices (${older.length})</summary>",
+		"group('Older devices', older, player)", "<summary>Show older devices (${older.length})</summary>",
 	)
 	known := slice(t, js, "function knownPlayersHTML(edit) {", "\n}\n")
 	mustContain(t, "knownPlayersHTML", known,
@@ -189,16 +188,13 @@ func TestUIKnownPlayersFromTheServer(t *testing.T) {
 	mustContain(t, "wireDevices", wire,
 		"document.querySelectorAll('button[data-fromknown]')",
 		"json: {name: uniqueDevName(base), profile_id: b.parentElement.querySelector('[data-kprof]').value, player_ids: [k.id]}")
-	step := slice(t, js, "async function wizDevice(st) {", "\n}\n")
+	step := slice(t, js, "async function wizDevice() {", "\n}\n")
 	mustContain(t, "wizDevice", step,
-		"await loadKnown();",
-		"h += seen.length || known.length ?",
-		"No player seen yet — that is fine.") // a server with no device list and nothing seen
+		"await loadKnown();", "or choose a TV profile.") // a server with no device list and nothing seen still has a way on
 	dev := slice(t, js, "function wireWizDevice() {", "\n}\n")
 	mustContain(t, "wireWizDevice", dev,
-		"group('Seen playing', seen,", "group(KNOWN_WORDS, recent,",
+		"group('Seen on your server', seen.concat(recent), player);", "group('TV profiles', offeredProfiles(),",
 		"const g = document.createElement('optgroup'); g.label = label;",
-		"const p = seen.find(x => x.id === sel.value) || known.find(x => x.id === sel.value);",
 		"const pid = p.profile_id || p.suggested_profile;")
 }
 
@@ -209,5 +205,5 @@ func TestUIDevicesTestedSetups(t *testing.T) {
 	defer s.Close()
 	js := get(t, s.URL, "/app.js")
 	mustContain(t, "app.js", js,
-		"Add a profile</a> — contributions welcome.</div>`;\n  h += `<h2>Tested setups</h2><div class=\"card\">${setupsHTML()}</div>`;")
+		"fold('setups', 'Tested setups', setupsHTML())")
 }

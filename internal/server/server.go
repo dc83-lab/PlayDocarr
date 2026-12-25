@@ -388,6 +388,9 @@ type Server struct {
 	capturePollMu sync.Mutex                  // one look at the log folder at a time; taken before captureMu
 	captureRead   map[string]captureCandidate // uploads already read in the open window; guarded by capturePollMu
 
+	answer       answerRunner // what a yes to "replace the files" starts by itself (answerrun.go)
+	torrentLooks sync.Map     // library root → torrentLook (replaceanswer.go)
+
 	forecast         forecastRunner
 	forecastSaved    atomic.Bool // the stored forecast switch (forecastsetting.go)
 	forecastAnswered atomic.Bool // whether a person has ever set it
@@ -540,6 +543,10 @@ func (s *Server) routes() (*http.ServeMux, []route) {
 	rt.handle("PUT /api/v1/settings/work", roleOwner, s.putWorkSettings)
 	rt.handle("GET /api/v1/settings/placement", roleRead, s.getPlacementSettings)
 	rt.handle("PUT /api/v1/settings/placement/{root}", roleOwner, s.putPlacementSettings)
+	rt.handle("GET /api/v1/settings/replace", roleRead, s.getReplaceAnswer)
+	rt.handle("PUT /api/v1/settings/replace", roleOwner, s.putReplaceAnswer)  // the one yes or no, a person's
+	rt.handle("POST /api/v1/settings/replace/run", roleOwner, s.resumeAnswer) // goes on after a Stop, a person's
+	rt.handle("GET /api/v1/settings/replace/run", roleRead, s.getAnswerRun)   // where the service stands after a yes
 	rt.handle("GET /api/v1/settings/originals", roleRead, s.getOriginalsSettings)
 	rt.handle("GET /api/v1/settings/originals/{root}", roleRead, s.getOriginalsSetting)
 	rt.handle("GET /api/v1/settings/originals/{root}/seeding", roleRead, s.getOriginalsSeeding)

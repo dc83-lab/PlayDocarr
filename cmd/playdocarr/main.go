@@ -542,7 +542,8 @@ func serve() error {
 		PurgeConflictsJournaled: func(cs []fixqueue.JournaledConflict) error { return planSvc.PurgeConflictsJournaled(cs) },
 		// A library's purge consent acts only as far as the accepted consent
 		// card, or a consent from before it, goes.
-		PurgeConsent: func(ps placement.Settings) fixqueue.PurgeConsent { return api.PurgeConsent(ps) },
+		PurgeConsent:    func(ps placement.Settings) fixqueue.PurgeConsent { return api.PurgeConsent(ps) },
+		OriginalsPaused: func(ps placement.Settings) bool { return api.OriginalsPaused(ps) },
 		// A fix without room above the free-space floor waits for it.
 		Disk: fix.DiskOf,
 		// An open "something was wrong" keeps the originals of its kind on
@@ -584,6 +585,9 @@ func serve() error {
 		},
 		// A device's memory of a kind of fix counts for the apps bound to it.
 		BoundClients: func(deviceID string) ([]string, error) { return api.BoundClients(deviceID) },
+		Hears:        func(deviceID string) (func(string) bool, error) { return api.TestHears(deviceID) },
+		YesStands:    func(deviceID string, largest int64) bool { return api.YesStands(deviceID, largest) },
+		BindSeen:     func(deviceID, playerID string) error { return api.BindSeenPlayer(deviceID, playerID) },
 		// A problem's advice names the player app's own setting first.
 		PlayerSettings: func(deviceID string) diagnose.PlayerSettings { return api.PlayerSettings(deviceID) },
 		// A test's question opens once the media server lists its copy;
@@ -667,6 +671,8 @@ func serve() error {
 	// Files replaced on a pool's disk that the pool was not seen to serve yet;
 	// returns at once while the replace gate is shut.
 	go fixer.RunPoolVisible(ctx)
+	// After a yes to "replace the files": report, reading and test films by itself.
+	go api.RunAnswer(ctx)
 	fixerDone := make(chan struct{})
 	go func() {
 		defer close(fixerDone)

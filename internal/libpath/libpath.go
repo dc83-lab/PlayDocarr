@@ -57,6 +57,16 @@ func ParsePathMap(s string) (PathMap, error) {
 	return m, nil
 }
 
+// NewPathMap is the map of these entries, for prefixes a program found itself:
+// unlike the text form they may hold any character.
+func NewPathMap(entries []Mapping) PathMap {
+	m := PathMap{entries: append([]Mapping(nil), entries...)}
+	sort.SliceStable(m.entries, func(i, j int) bool {
+		return len(m.entries[i].Server) > len(m.entries[j].Server)
+	})
+	return m
+}
+
 // Entries returns the mappings, longest server prefix first.
 func (m PathMap) Entries() []Mapping { return append([]Mapping(nil), m.entries...) }
 
@@ -108,6 +118,18 @@ const (
 	CodeNotRegular   = "not_a_regular_file"
 )
 
+const (
+	notUnderRoot = "not under a configured library root"
+	notFoundHere = "file not found here"
+	notReached   = "file cannot be reached here: "
+)
+
+// NotHere reports that a refusal's reason, as a record keeps it, is about where
+// the file is: other path settings or a mount may cure it.
+func NotHere(reason string) bool {
+	return reason == notUnderRoot || reason == notFoundHere || strings.HasPrefix(reason, notReached)
+}
+
 // Refusal is why a path may not be read.
 type Refusal struct {
 	Code   string `json:"code"`
@@ -148,7 +170,7 @@ func Resolve(local string, roots []string) (string, error) {
 	if len(rs) == 0 {
 		return "", refuse(CodeNoRoots, "no library root is configured (PLAYDOCARR_LIBRARY_ROOTS)")
 	}
-	notUnder := refuse(CodeNotUnderRoot, "not under a configured library root")
+	notUnder := refuse(CodeNotUnderRoot, notUnderRoot)
 	if !filepath.IsAbs(local) || hasDotDot(local) {
 		return "", notUnder
 	}
@@ -168,9 +190,9 @@ func Resolve(local string, roots []string) (string, error) {
 		case !lexical:
 			return "", notUnder
 		case errors.Is(err, fs.ErrNotExist):
-			return "", refuse(CodeNotFound, "file not found here")
+			return "", refuse(CodeNotFound, notFoundHere)
 		default:
-			return "", refuse(CodeNotFound, "file cannot be reached here: "+err.Error())
+			return "", refuse(CodeNotFound, notReached+err.Error())
 		}
 	}
 	inside := false
@@ -185,10 +207,10 @@ func Resolve(local string, roots []string) (string, error) {
 	}
 	fi, err := os.Stat(real)
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", refuse(CodeNotFound, "file not found here")
+		return "", refuse(CodeNotFound, notFoundHere)
 	}
 	if err != nil {
-		return "", refuse(CodeNotFound, "file cannot be reached here: "+err.Error())
+		return "", refuse(CodeNotFound, notReached+err.Error())
 	}
 	if !fi.Mode().IsRegular() {
 		return "", refuse(CodeNotRegular, "not a regular file")

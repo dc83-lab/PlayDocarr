@@ -254,17 +254,16 @@ const LOSS = {
   needs_analysis: ['unk', 'Could not tell'],
 };
 const WAIT = {playback: 'someone is watching', media_server_unreachable: 'the media server does not answer, so it counts as busy', quiet_period: 'playback just ended, waiting for a quiet minute', other_work: 'a fix is using the disk'};
-const FIXWAIT = Object.assign({}, WAIT, {outside_window: 'outside your fix hours, or inside a break (Settings → Fixing)', no_consent: 'the one-time lossless consent is not given (Settings → Fixing)',
-  nightly_limit: "tonight's limit is reached", canary: 'the first copy of the batch waits for your check', when_now: 'a plan asks to run now, outside your fix hours; you decide', decision: 'files of the plan wait for your decision', library_not_approved: 'their library is not approved for added audio tracks (Settings → Libraries); they run once you approve it',other_work: 'file analysis is reading a file', settings_invalid: 'the work settings cannot be read', store_error: 'a finished fix could not be saved yet; the database is retried',
+const FIXWAIT = Object.assign({}, WAIT, {outside_window: 'outside your fix hours, or inside a break (Settings → Schedule & storage)', no_consent: 'the one-time lossless consent is not given (Settings → Schedule & storage)',
+  nightly_limit: "tonight's limit is reached", canary: 'the first copy of the batch waits for your check', when_now: 'a plan asks to run now, outside your fix hours; you decide', decision: 'files of the plan wait for your decision', library_not_approved: 'their library is not approved for added audio tracks (Settings → Libraries); they run once you approve it',other_work: 'another film is being read', settings_invalid: 'the work settings cannot be read', store_error: 'a finished fix could not be saved yet; the database is retried',
   test: 'films wait for the test of their kind on the device', no_space: 'there is not enough free space for the next film; it starts when there is room', purge_reading: 'the service is reading a file whole on this library, before a cleanup or a replace; the fix starts when it ends', start_recovery: 'the queue could not start because of a database error; it is retried, and no fix runs until it works', journal_replay: 'changes an earlier run left unfinished are being finished first',
-  server_version_untested: 'the media server runs a version this release was not tested with, so no fix starts (Settings → Media server)'});
+  server_version_untested: 'the media server runs a version this release was not tested with, so no fix starts (Settings → Connections)'});
 // Why a worker is off, by code. The server's own text names container settings;
 // those belong in Help, not here.
 const AOFF = {disabled: 'it is turned off in the container settings', tools_missing: 'ffmpeg or dovi_tool is missing', no_library_roots: 'no library folders are set', scratch_unusable: 'the folder for temporary files cannot be used'};
 const FOFF = Object.assign({}, AOFF, {tools_missing: 'ffmpeg, dovi_tool, mkvmerge or mkvpropedit is missing', library_read_only: 'the library folders are mounted read-only', not_configured: 'this server runs without fixes'});
 const offWords = (list, map) => (list || []).map(o => typeof o === 'string' ? o : o.code).map(c => map[c] || 'not set up (' + c + ')').join('; ');
 const offLine = (what, list, map, anchor) => `<span class="mut">${what} is off: ${esc(offWords(list, map) || 'not set up')}.</span> <a href="#/help?a=${anchor}">How to turn it on →</a>`;
-const SOURCE = {none: 'Not connected', saved: 'Connected — saved here', environment: 'Connected (from container settings; saving here overrides them)'};
 // The media server's own codes, in plain words.
 const SERVER_WORDS = {
   VideoRangeTypeNotSupported: 'HDR type not supported', AudioCodecNotSupported: 'audio format not supported',
@@ -311,16 +310,6 @@ const sessionsRefusedNote = id => { const w = sessionsRefusedWords(); return w ?
 // A Radarr or Sonarr the report could not read: said once, the report was made without it.
 const connNotes = rep => (rep.connection_notes || []).map(n => `<div class="card small mut conn-note">${esc(n.message)}</div>`).join('');
 const hdr10PlusNote = () =>hdr10PlusBlind() ? `<div class="card small mut" id="hdr10p-blind">${esc(cap1(kindName(S.settings.media_server.kind)))} does not tell HDR10+ from HDR10, so files that only fail because of HDR10+ are not found.</div>` : '';
-// The one line on Home when the media server runs a version this release was not tested with
-// (settings.media_server.version_tested): fixes are refused there, reports still run, unless the
-// operator allowed untested versions.
-const versionUntestedNote = () => {
-  const ms = (S.settings || {}).media_server || {};
-  if (ms.source === 'none' || !ms.version_known || ms.version_tested) return '';
-  const who = `${cap1(kindName(ms.kind))} ${ms.version || '(version not given)'}`, tested = (ms.tested_versions || []).join(', ') || 'none';
-  return `<div class="card small warn" id="version-untested">${esc(who)} has not been tested with this release: ${ms.untested_allowed
-    ? `fixes run anyway, because PLAYDOCARR_ALLOW_UNTESTED_SERVER is on (tested: ${esc(tested)}).` : `reports only (tested: ${esc(tested)}).`}</div>`;
-};
 // The current device in words: its name, then the profile it plays as.
 const deviceWords = () => {
   const d = device(), p = profile();
@@ -358,35 +347,20 @@ async function loadBase() {
   await migrateLocalDevice();
   S.work = null;
   if (S.health && S.health.fixes && S.health.fixes.on) { try { S.work = await api('/settings/work'); } catch (e) {} }
-  modeBadge();
 }
 // What this version may do to an original (GET /health): the words about originals follow these two.
 const replaceOn = () => !!(((S.health || {}).fixes || {}).replace_enabled);
 // What happens to originals, wherever a fix is offered.
 const origNever = () => replaceOn() ? 'An original is replaced only in a library where you chose that, and is then kept aside for undo.' : 'Originals are never touched.';
 const heldPurgeOn = () => !!(((S.health || {}).fixes || {}).held_purge_enabled);
-function modeBadge() {
-  const m = $('#mode'), fx = S.health && S.health.fixes;
-  if (!S.health) { m.textContent = 'Offline'; m.title = 'The server does not answer.'; return; }
-  if (fx && fx.on) {
-    const w = (S.work || {}).settings;
-    m.textContent = 'Fixes on' + (w ? ' · ' + w.window_start + '–' + w.window_end : '');
-    m.title = replaceOn() ? 'Verified copies are made during your fix hours. An original is replaced only in a library where you chose that.' : 'Verified copies are added next to originals during your fix hours. Originals are never changed.';
-    m.className = 'badge on';
-  } else {
-    m.textContent = 'Read-only mode';
-    m.title = 'Nothing in your library is changed.';
-    m.className = 'badge';
-  }
-}
 // The device switcher in the header: the server-held current device, which
 // every screen reports for. Switching is the owner's (PUT /devices/{id});
 // anyone else sees it disabled with the reason. No device yet: a link to pick one.
 function drawDeviceSwitch() {
   const sel = $('#devsel'), pick = $('#devpick'), why = $('#devwhy'), d = device();
   const has = S.devices.length > 0;
-  sel.classList.toggle('hide', !has); pick.classList.toggle('hide', has || !S.devicesKept);
-  if (!has) return;
+  sel.classList.toggle('hide', S.devices.length < 2 && !!d); pick.classList.add('hide');
+  if (!has) { sel.classList.add('hide'); return; }
   sel.replaceChildren();
   if (!d) sel.append(new Option('Choose a device', '', true, true));
   for (const x of S.devices) sel.append(new Option(x.name, x.id, false, !!d && x.id === d.id)); // names are untrusted: Option sets text, not HTML
@@ -509,7 +483,8 @@ async function route() {
   const v = $('#view');
   try { await fn(v, arg); } catch (e) { v.innerHTML = `<div class="card banner bad">${esc(e.message)}</div>`; }
   const anchor = new URLSearchParams(qs || '').get('a');
-  if (anchor) { const el = document.getElementById(anchor); if (el) el.scrollIntoView(); }
+  // The linked part may sit inside a folded one: open what holds it.
+  if (anchor) { const el = document.getElementById(anchor); for (let d = el && el.closest('details'); d; d = d.parentElement.closest('details')) d.open = true; if (el) el.scrollIntoView(); }
 }
 window.addEventListener('hashchange', route);
 // In-page section links that do not re-render the screen.
@@ -521,56 +496,56 @@ document.addEventListener('click', e => {
 });
 
 // ---- Home -------------------------------------------------------------------------
-// Home (decision 2026-12-22-new-user-journey): one main card that says where things stand and holds the one
-// thing to do next (homeState), then the verdict of the last check and the copies waiting for seeding. The
-// side column is for reference: the check, the fix hours, and small notes that ask nothing urgent.
+// Home (decision 2026-12-23-one-question-interface): one status line and at most three cards: the one
+// thing that matters now (homeState), the library in one line, the fixed films with their undo.
 let CHECKING = false; // a check started on this page still runs
+let CHECKFAIL = '';
 screens.home = async v => {
   const ms = S.settings ? S.settings.media_server : {source: 'none'}, gen = routeGen;
-  // The very first visit of the owner goes to the first run (#/setup), unless they put it off.
   if (firstRunDue(ms)) { history.replaceState(history.state, '', '#/setup'); return route(); }
   let rep = null, bad = ''; if (ms.source !== 'none') { try { rep = await latestReport() } catch (e) { bad = e.message; } }
-  const [c, ff] = await Promise.all([homeContext(), rep ? loadFirstFix() : null]);
-  // Every open decision as a card; the last answer's result does not outlive a visit.
+  const quiet = p => api(p).catch(() => null), offer = S.me.role === 'owner' && !store.get(APPSLATER);
+  const [c, rv, run, purge, cv, ns] = await Promise.all([homeContext(), loadAnswer(), quiet('/settings/replace/run'), quiet('/purge'), offer ? quiet('/settings/connections') : null, offer ? quiet('/settings/notifications') : null]);
+  // Every open decision is counted; the last answer's result does not outlive a visit.
   INMSG = null; INBOX = await inboxData();
   if (gen !== routeGen) return;
-  const f = homeFacts(ms, rep, c, ff, INBOX, bad), state = homeState(f);
-  if (state === 'tonight') f.tests = await testJobs(f.jobs);
-  if (gen !== routeGen) return;
-  let h = `<h1 class="sr">Home</h1><div class="home"><div>${mainCard(state, f, {rep, c, ff})}`;
-  // The fix records feed only the inventory line; without them it is left out.
-  if (rep) h += verdictBlock(rep, S.fixes ? confirmedCopies() : []) + `<div class="small"><a href="#/report">The whole report, group by group →</a></div>`;
-  h += versionUntestedNote() + hdr10PlusNote();
-  h += seedingCard(c.seeding);
-  // The share reminder is asked apart (it may wait on the media server for the server's version) and
-  // added when it answers.
-  h += `</div><aside aria-label="Check, fix hours and notes">${rep && S.me.role !== 'read' ? checkCard(ms, rep) : ''}${c.fxOn ? tonightHTML(c) : ''}${arrPromptHTML(c)}${shareAskHTML()}${agentToken(c) ? agentHTML(c) : ''}<div id="sharerem"></div></aside></div>`;
-  h += `<div class="card small mut">${replaceOn() ? 'A fix makes a new, verified copy, only where you allowed it. It goes next to the original, or takes its name in a library where you chose to replace originals; the original is then kept aside for undo.' : 'This service never changes or deletes a file of your library. A fix adds a new, verified copy next to the original, only where you allowed it; replacing originals is not offered in this version.'}</div>`;
-  v.innerHTML = h;
+  const f = homeFacts(ms, rep, c, rv, run, INBOX, bad), state = homeState(f);
+  v.innerHTML = `<h1 class="sr">Home</h1><div class="col">${homeStatus(f, c, purge)}<section class="card main" id="maincard" data-state="${state}">${mainCard(state, f)}</section>${rep ? libraryCard(rep) : ''}<div id="films"></div><div id="apps"></div></div>`;
   drawInbox();
+  const films = () => { const el = $('#films'); if (!el) return; el.innerHTML = filmsCard((S.fixes || {}).fixes || [], purge, f); wireUndo((S.fixes || {}).fixes || [], async () => { films(); }); };
+  films();
+  $('#apps').innerHTML = f.answer && state !== 'error' && state !== 'answer' ? appsCard(cv, ns, !!$('#films section')) : '';
+  const later = $('#appslater'); if (later) later.onclick = () => { store.set(APPSLATER, '1'); $('#apps').innerHTML = ''; };
   wireCheck();
-  wireMainCard(state, rep, ff);
-  wireArrPrompt(); wireShareAsk();
-  if (state === 'scanning' && f.reading) pollEvery(gen, route, 15000);
-  api('/share/status').then(st => { const el = $('#sharerem'); if (gen === routeGen && el) el.outerHTML = shareReminderHTML(st); }, () => {});
+  const ag = $('#hagain'); if (ag) ag.onclick = () => { CHECKFAIL = ''; route(); };
+  if (state === 'question') askQuestion($('#maincard'), rv, {save: 'Save'}, () => route());
+  const cont = $('#hgo'); if (cont) cont.onclick = async () => {
+    cont.disabled = true;
+    try { await api('/settings/replace/run', {method: 'POST'}); route(); }
+    catch (e) { cont.disabled = false; $('#hgomsg').textContent = e.message; }
+  };
+  // Nobody has to ask for the first check: it only reads.
+  if (state === 'checking' && !f.report && f.owner && !CHECKING && f.run.stage === 'off') {
+    CHECKING = true;
+    newReport().then(() => { CHECKFAIL = ''; }, e => { CHECKFAIL = e.message; }).finally(() => { CHECKING = false; if (gen === routeGen) route(); });
+  }
+  if ((['checking', 'reading', 'working', 'waiting', 'paused'].includes(state) || (state === 'blocked' && ['library_unread', 'files_not_found'].includes(f.run.code))) && !CHECKING) pollEvery(gen, () => { if (!homeBusy()) { S.report = null; route(); } }, 15000);
 };
-// The facts the main card is chosen by, each read from the server except how set-up was left in this browser.
-function homeFacts(ms, rep, c, ff, ib, bad) {
+// A redraw must not take away what a person is in the middle of.
+const homeBusy = () => { const a = document.activeElement; return Object.values(UNDO).some(u => u.step === 'ask' || u.step === 'busy') || (a && ['SELECT', 'INPUT', 'TEXTAREA'].includes(a.tagName)); };
+// The facts the main card is chosen by, each read from the server.
+function homeFacts(ms, rep, c, rv, run, ib, bad) {
   const recs = (S.fixes || {}).fixes || [], at = x => Date.parse(x.finished_at || x.queued_at || 0) || 0;
-  const last = recs.filter(x => x.state === 'done' || x.state === 'failed').sort((a, b) => at(b) - at(a))[0];
-  const waits = recs.some(x => x.state === 'done' && x.canary_state === 'waiting');
+  const last = recs.filter(x => x.state === 'done' || x.state === 'failed' && x.error !== 'stopped by a person') // a person's Stop is no failure
+   .sort((a, b) => at(b) - at(a))[0];
   return {
-    error: bad || (S.fixes ? '' : 'The fix records could not be read.'), server: ms.source !== 'none', device: deviceStepDone(), report: !!rep, checking: CHECKING,
-    owner: S.me.role === 'owner', fxOn: c.fxOn, asks: !!((ib || {}).ds || []).length || waits,
-    jobs: recs.filter(x => x.state === 'queued' || x.state === 'running'),
-    failed: last && last.state === 'failed' ? last : null,
-    // The server's own word first: a consent older than the card is not enough where a deletion waits for it.
-    allowed: ff && !ff.error ? !!ff.allowed : consentGiven(c),
-    // Something the consent card could be about; with nothing to fix there is nothing to ask.
-    fixable: !!ff && (!!ff.error || ffFilms(ff).length > 0 || (ff.originals || []).some(o => o.delete_waits) || (ff.why_not || []).some(w => w.code === 'originals_unanswered') || ffUnread(rep) > 0),
-    // Films being read while there is no test film to offer yet.
-    reading: (ff && !ff.error && !ffFilms(ff).length) ? ((S.analyses || {}).analyses || []).filter(x => x.state === 'queued' || x.state === 'running').length : 0,
-    answered: ff && !ff.error ? !(ff.why_not || []).some(w => w.code === 'originals_unanswered') : originalsAnswered(c), stayed: store.get(SETUP_KEY) === 'report_only',
+    untested: !!ms.version_known && !ms.version_tested && !ms.untested_allowed ? ms.version || 'unknown' : '',
+    libs: c.libraries, apart: (rv || {}).answer === 'yes' ? pathsApart(rep, ((rv || {}).libraries || []).map(l => l.root)) : '',
+    error: bad || CHECKFAIL || (S.fixes ? rv ? '' : 'Your answer could not be read.' : 'The fixes could not be read.'), server: ms.source !== 'none', device: deviceStepDone(), report: !!rep,
+    owner: S.me.role === 'owner', fxOn: c.fxOn, answer: (rv || {}).answer || '', yes: (rv || {}).answer === 'yes', days: (rv || {}).undo_days, run: run || {stage: 'off'},
+    asks: ((ib || {}).ds || []).length, waits: recs.filter(x => x.state === 'done' && x.canary_state === 'waiting'),
+    jobs: recs.filter(x => x.state === 'queued' || x.state === 'running'), failed: last && last.state === 'failed' ? last : null,
+    left: rep ? reportGroups(rep).groups.filter(g => g.sec === 'copy').reduce((t, g) => t + g.films.length, 0) : 0, work: c.work,
   };
 }
 // Which one card Home shows. The order is the point: what cannot be trusted, then what is missing, then what
@@ -578,96 +553,108 @@ function homeFacts(ms, rep, c, ff, ib, bad) {
 function homeState(f) {
   if (f.error) return 'error';
   if (!f.server || !f.device) return 'setup';
-  if (!f.report || f.checking) return 'scanning';
+  if (f.owner && !f.answer) return 'question';
   if (f.asks) return 'answer';
-  if (!f.fxOn) return 'off';
-  if (f.jobs.length) return 'tonight';
-  // An old failure must not hide the consent card: it is what a person has to answer first.
-  if (f.failed && (f.allowed || !f.fixable || !f.owner)) return 'failed';
-  if (f.allowed) return 'steady';
-  if (!f.owner) return 'viewer';
-  if (!f.fixable) return 'steady';
-  if (f.stayed) return 'stayed';
-  if (f.reading) return 'scanning';
-  return f.answered ? 'consent' : 'originals';
+  if (f.run.stage === 'paused' && !f.jobs.length) return 'paused';
+  if (!f.report && f.run.stage === 'blocked') return 'blocked';
+  if (!f.report || f.run.stage === 'checking') return 'checking';
+  if (f.answer && f.answer !== 'no' && !f.fxOn) return 'off';
+  if (f.yes && f.untested) return 'untested';
+  if (f.apart) return 'paths';
+  if (f.jobs.length) return 'working';
+  if (f.waits.length) return 'waiting';
+  if (f.run.stage === 'blocked') return 'blocked';
+  if (f.failed) return 'failed';
+  return f.run.stage === 'reading' ? 'reading' : 'steady';
 }
-const OWNERS = () => `<div class="mut small">${settingsOff()}</div>`;
-// The main card of a state. Titles and messages are data: escaped.
-function mainCard(state, f, {rep, c, ff}) {
-  const card = (label, body) => `<section class="maincard" id="maincard" data-state="${state}" aria-label="${label}">${body}</section>`;
-  const go = (href, text) => `<div class="row" style="margin-top:12px"><a class="btn" href="${href}">${text}</a></div>`;
-  if (state === 'error') return card('Something could not be read', `<h2>Something could not be read</h2><div class="small bad">${esc(f.error)}</div><div class="small">What is below may be old.</div><div class="row" style="margin-top:12px"><button id="hagain" class="outline strong">Try again</button></div>`);
-  if (state === 'setup') return card('Set-up', `<h2>${f.server ? 'Name the device you watch on' : 'Connect your media server'}</h2><div class="small">Then it can find the films your device cannot play directly, and say why. Nothing in your library is changed.</div>${f.owner ? go('#/setup', 'Continue set-up →') : OWNERS()}`);
-  if (state === 'scanning' && f.report && !f.checking) return card('Reading your films', `<h2>Reading your films</h2><div class="small" role="status">${plural(f.reading, 'film')} left to read. Only the file itself shows whether a fix loses nothing. Reading changes nothing.</div><div class="small"><a href="#/activity">How far it is →</a></div>`);
-  if (state === 'scanning') return card('Check your library', `<h2>${f.checking ? 'Checking your library…' : 'Check your library'}</h2><div class="small">One read of the media server for ${deviceWords()}; nothing is changed. A large library takes a moment.</div><div class="row" style="margin-top:12px"><button id="go" ${f.checking ? 'disabled' : ''}>${f.checking ? 'Checking…' : 'Check my library'}</button></div><div id="gomsg" class="mut small" role="status"></div>`);
-  if (state === 'answer') return card('Needs you', '<div id="inbox"></div>');
-  if (state === 'off') return card('Fixes are off', `<h2>This server only reports</h2><div class="small">${offLine('Fixes', ((S.health || {}).fixes || {}).off, FOFF, 'h-fixes')}</div><div class="mut small">Until then nothing is converted.</div>`);
-  if (state === 'tonight') return card('Fixes under way', tonightCard(f, c));
-  if (state === 'failed') return card('A fix did not finish', `<h2>A fix did not finish</h2><div class="small"><span class="tt">${esc(f.failed.title || f.failed.source_id)}</span>${f.failed.reason || f.failed.error ? `: ${esc(f.failed.reason || f.failed.error)}` : ''}</div>${go(`#/activity?t=history&a=fx-${esc(encodeURIComponent(f.failed.id))}`, 'See what happened →')}`);
-  if (state === 'viewer') return card('Fixes are not allowed yet', `<h2>Fixes are not allowed yet</h2><div class="small">The report below is the result so far. Allowing the first test fixes is the owner's.</div>`);
-  if (state === 'stayed') return card('Report only', `<h2>You stayed with the report</h2><div class="small">Nothing is fixed. When you want to see a fix work, start with one test film of each kind.</div><div class="row" style="margin-top:12px"><button id="hallow" class="outline strong">Look at the test fixes</button></div>`);
-  if (state === 'originals') return card('One question first', `<h2>One question before the first fix</h2><div class="small">What should happen to the original of a fixed film: keep both, or replace it? Your answer starts nothing.</div>${c.libraries && !c.libraries.length ? `<div class="small"><a href="#/help?a=h-libraries">No library folders are set. How to set them →</a></div>` : go('#/setup?s=5', 'Answer →')}`);
-  if (state === 'consent') return card('Test fixes', consentHTML(ff, rep));
-  return card('All quiet', steadyCard(rep, c));
+// A time within a day as its hour, a later one with its date.
+const clock = t => { const d = new Date(t); return d - Date.now() < 864e5 ? d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : when(t); };
+// The line on top: what this server does with files, and when it works next.
+function homeStatus(f, c, purge) {
+  const st = (c.work || {}).status || {}, held = ((purge || {}).items || []).some(x => x.kind === 'held_original' && x.state !== 'gone');
+  const next = st.open ? 'working hours now' : st.next_open ? `next run ${esc(clock(st.next_open))}` : '';
+  const words = !f.answer || f.answer === 'no' ? ['Report only', held ? 'deletion paused' : 'nothing changed']
+    : f.answer === 'custom' ? ['Custom', 'per library'] : !f.fxOn ? ['Report only', 'fixing is off'] : f.untested ? ['Report only', 'server version untested'] : (f.run || {}).stage === 'paused' ? ['Paused', f.days ? `${f.days}-day undo` : 'no undo'] : ['Replacing', f.days ? `${f.days}-day undo` : 'no undo', next];
+  return `<p class="status"><i class="${f.yes && f.fxOn && !f.untested && (f.run || {}).stage !== 'paused' ? 'on' : ''}"></i>${words.filter(Boolean).join(' · ')}</p>`;
 }
-// Which of the queued films test their kind: their plan says so (a queued fix record does not).
-async function testJobs(jobs) {
-  const ids = [...new Set(jobs.map(x => x.plan_id).filter(Boolean))], ps = await Promise.all(ids.map(id => api('/plans/' + encodeURIComponent(id)).catch(() => null)));
-  const src = new Set(ps.flatMap(p => ((p || {}).items || []).filter(i => i.test).map(i => p.id + '/' + i.source_id)));
-  return jobs.filter(x => x.canary || src.has(x.plan_id + '/' + x.source_id)).length;
+// The main card: a heading, one sentence, one action. Titles and messages are data: escaped.
+function mainCard(state, f) {
+  const card = (title, text, act = '') => `<h2>${title}</h2>${text ? `<p class="mut">${text}</p>` : ''}${act ? `<div class="acts">${act}</div>` : ''}`;
+  const go = (href, text) => `<a class="btn" href="${href}">${text}</a>`, run = f.jobs.find(x => x.state === 'running'), film = x => esc(x.title || x.source_id);
+  switch (state) {
+    case 'error': return card('Something could not be read', esc(f.error), '<button id="hagain">Try again</button>');
+    case 'setup': return card(f.server ? 'Choose your device' : 'Connect your media server', f.owner ? '' : settingsOff(), f.owner ? go('#/setup', 'Continue') : '');
+    case 'question': return '';
+    case 'answer': return '<div id="inbox"></div>';
+    case 'checking': return card('Checking your library…', 'This only reads. A large library takes a moment.');
+    case 'off': return card('Fixing is off', offWords(((S.health || {}).fixes || {}).off, FOFF) || 'It is not set up.', go('#/help?a=h-fixes', 'Turn it on'));
+    case 'untested': return card('This server version is untested', `Version ${esc(f.untested)}: only listing until a release supports it.`, go('#/settings', 'Open Settings'));
+    case 'paths': return card('Your files were not found', `Your media server names <code>${esc(f.apart)}</code>, outside your library folders.`, go('#/help?a=h-analysis', 'How to fix'));
+    case 'working': return run ? card('Fixing now', film(run) + (f.jobs.length > 1 ? ` · ${f.jobs.length - 1} more after it` : '')) : card(`${plural(f.jobs.length, 'film')} in line`, waitWords(f));
+    case 'waiting': return card('A test film is almost ready', esc(listWaitWords(isSrt(f.waits[0]))));
+    case 'paused': return card('Fixing is paused', 'You pressed Stop. Nothing new starts by itself.', `<button id="hgo" ${f.owner ? '' : 'disabled'}>Continue</button>`) + '<p id="hgomsg" class="bad" role="alert"></p>';
+    case 'blocked': if (f.run.code === 'library_unread') return card('Your library could not be read', esc(cap1(f.run.message)), go('#/settings', 'Open Settings'));
+      if (f.run.code === 'files_not_found') return card("Your files can't be reached", `Your media server names <code>${esc(f.run.message)}</code>. This service can't read it there.`, go('#/help?a=h-analysis', 'How to fix'));
+      if (f.run.code === 'over_limit') return card('A film is too large', esc(cap1(f.run.message)), go('#/settings?a=s-fixing', 'Open Settings'));
+      return card('A test film cannot start', esc(cap1(f.run.message)), go(f.run.code === 'fix_failed' ? '#/activity?t=history' : '#/help?a=h-fixes', f.run.code === 'fix_failed' ? 'See why' : 'What helps'));
+    case 'failed': return card('A film could not be fixed', film(f.failed), go(`#/activity?t=history&a=fx-${esc(encodeURIComponent(f.failed.id))}`, 'See why'));
+    case 'reading': return card(`Reading ${plural(f.run.unread, 'film')} to fix…`, "Only films that can't play directly are read. Nothing is changed.");
+  }
+  if (!f.left) return card('Nothing left to fix', f.yes ? 'New films are checked every day.' : '');
+  return card(`${plural(f.left, 'film')} can be fixed`, f.yes ? 'They wait for their turn.' : f.answer === 'no' ? 'You chose to list only.' : '', go('#/report', 'See them'));
 }
-// Tonight: which films, and when, as far as the server says it.
-function tonightCard(f, c) {
-  const wk = (S.fixes || {}).worker || {}, st = (c.work || {}).status || {}, run = f.jobs.find(x => x.state === 'running'), q = f.jobs.filter(x => x.state === 'queued');
-  const tests = f.tests || 0, noun = n => plural(n, tests === f.jobs.length ? 'test film' : 'film');
-  const seen = !run && (wk.waiting || {}).reason === 'playback';
-  let h = `<h2>${run ? 'Fixing now' : seen ? `Someone is watching: ${noun(q.length)} ${q.length === 1 ? 'waits' : 'wait'}` : `${noun(q.length)} ${q.length === 1 ? 'waits its' : 'wait their'} turn`}</h2>`;
-  if (run) h += `<div class="small"><span class="tt">${esc(run.title || run.source_id)}</span>${q.length ? ` · ${noun(q.length)} after it` : ''}</div>`;
-  else h += `<ul class="plain small">${q.slice(0, 5).map(x => `<li><span class="tt">${esc(x.title || x.source_id)}</span></li>`).join('')}${q.length > 5 ? `<li>and ${q.length - 5} more</li>` : ''}</ul>`;
-  if (!run) h += `<div class="small" id="hwhen">${seen ? 'A fix never runs while a film plays; one that had begun starts again afterwards. ' : wk.waiting && wk.waiting.detail ? esc(cap1(wk.waiting.detail)) + '. ' : ''}${q.some(x => x.outside_window) ? 'It does not wait for the fix hours: a film starts when nobody is watching.' : st.open ? 'The fix hours are open now; a film starts when nobody is watching.' : st.next_open ? `The fix hours open ${esc(when(st.next_open))}; a film starts then, when nobody is watching.` : 'When it starts is not known.'}</div>`;
-  if (tests) h += `<div class="small">When a test film is ready, this card asks you how it played.</div>`;
-  if (S.me.role === 'owner' && c.notify && !alertOn(c.notify, c.chats)) h += `<div class="small"><a href="#/setup?s=7">Send me a message when it is ready →</a></div>`;
-  return h + `<div class="small"><a href="#/activity">Activity →</a></div>`;
+// The other apps this service can work with, offered on Home until each is connected or a person says not
+// now (this browser remembers). Beside the fixed films it is one line: Home stays at three cards.
+const APPSLATER = 'dpd_apps_later';
+function appsCard(cv, ns, brief) {
+  const rows = [];
+  if (cv && !(cv.arr || []).length) rows.push(['Radarr, Sonarr', 'They keep track of every replaced file.', 's-arr']);
+  if (cv && !cv.qbittorrent) rows.push(['qBittorrent', 'Films that still seed keep their original.', 's-qbit']);
+  if (ns && !(ns.telegram || {}).enabled && !(ns.webhook || {}).enabled) rows.push(['Telegram', 'Asks you when a test film is ready.', 's-telegram']);
+  if (!rows.length) return '';
+  if (brief) return `<p class="mut"><a href="#/settings?a=s-connections">Connect ${rows.map(r => r[0]).join(', ')}</a> · <button id="appslater" class="link">Not now</button></p>`;
+  return `<section class="card"><h2>Connect your other apps</h2><p class="mut">Optional. Fixing works without them.</p>
+    <ul class="films">${rows.map(([name, why, at]) => `<li><span><b>${name}</b><small>${why}</small></span><a href="#/settings?a=${at}" aria-label="Connect ${name}">Connect</a></li>`).join('')}</ul>
+    <div class="acts"><button id="appslater" class="link">Not now</button></div></section>`;
 }
-// Steady: nothing asks and nothing runs. What is done, and what is left to choose.
-function steadyCard(rep, c) {
-  const done = confirmedCopies().length, gs = reportGroups(rep), left = gs.groups.filter(g => g.sec === 'copy').reduce((t, g) => t + g.films.length, 0);
-  let h = `<h2>${left ? 'Nothing runs now' : `Nothing left to fix for ${esc((device() || {}).name || 'your device')}`}</h2><div class="small">${done ? `${plural(done, 'film')} fixed. ` : ''}${left ? `${plural(left, 'film')} could still be fixed.` : 'New films are looked at when you check the library again.'}</div>`;
-  if (left && !copiesAllowed(c)) return h + `<div class="small">No library lets a fix make a copy yet. <a href="#/settings?a=s-libraries">Settings → Libraries</a></div>`;
-  return h + (left ? `<div class="row" style="margin-top:12px"><a class="btn" href="#/report">Choose what to fix →</a></div>` : '');
+// Why the queued films are not being fixed this moment.
+function waitWords(f) {
+  const wk = (S.fixes || {}).worker || {}, st = (f.work || {}).status || {}, wait = wk.waiting || {};
+  if (wait.reason === 'playback') return 'Someone is watching. Fixing starts when they finish.';
+  if (f.jobs.some(x => x.outside_window) || st.open) return wait.detail ? esc(cap1(wait.detail)) + '.' : 'Fixing starts when nobody is watching.';
+  return st.next_open ? `Fixing starts ${esc(when(st.next_open))}.` : 'Your breaks cover every fix hour.';
 }
-function wireMainCard(state, rep, ff) {
-  const ag = $('#hagain'); if (ag) ag.onclick = () => route();
-  // Looking is not allowing: it only takes back "stay with the report", so the card is drawn.
-  const al = $('#hallow'); if (al) al.onclick = () => { store.set(SETUP_KEY, 'later'); route(); };
-  if (state === 'consent') wireConsent(ff, rep, () => route(), () => { store.set(SETUP_KEY, 'allowed'); route(); }, () => { store.set(SETUP_KEY, 'report_only'); route(); });
+// The library in one line, a bar and the way to its films.
+function libraryCard(rep) {
+  const by = rep.summary.by_verdict || {}, n = k => Math.max(0, Number(by[k]) || 0), bad = n('will_not_direct_play') + n('plays_with_reduced_quality');
+  return `<section class="card"><h2>${bad ? `${bad} of ${plural(rep.summary.files || 0, 'file')} can't play directly` : 'Every file plays directly'}</h2>
+    <p class="mut">${n('unknown') ? `${n('unknown')} not known · ` : ''}checked ${esc(when(rep.created_at).split(',')[0])}</p>
+    <div class="vbar" aria-hidden="true">${CREDITS.filter(c => n(c[0]) > 0).map(([k, , pat]) => `<i class="${pat}" style="flex-grow:${n(k)}"></i>`).join('')}</div>
+    <div class="acts"><a href="#/library">See files</a>${S.me.role === 'read' ? '' : '<button id="go" class="link">Check again</button>'}</div><p id="gomsg" class="bad" role="status"></p></section>`;
 }
-// Radarr and Sonarr, offered once a library replaces originals and neither is connected: they keep their own
-// record of each file, and a rescan tells them it changed. It blocks nothing, and "Not now" puts it away here.
-const ARRPROMPT_KEY = 'dpd_arr_prompt';
-function arrPromptHTML(c) {
-  if (S.me.role !== 'owner' || !c.conns || (c.conns.arr || []).length || store.get(ARRPROMPT_KEY) === 'hidden') return '';
-  if (!replaceOn() || !(c.libraries || []).some(l => isReplacePreset((l.settings || {}).preset))) return '';
-  return `<div class="card" id="arrprompt"><h3>Do you use Radarr or Sonarr?</h3><div class="small">A replaced film is a new file to them. Connected, they are asked to rescan it after each fix.</div>
-    <div class="row" style="margin-top:8px"><a href="#/settings?a=s-arr">Connect them →</a><button id="arrno" class="ghost small" type="button">Not now</button></div></div>`;
+// The films fixed last, each with its undo and the day its original goes (GET /purge).
+const FILMROWS = 6;
+const filmWord = x => x.state === 'undone' ? 'Undone' : x.canary_state === 'waiting' ? 'Ready to test' : (x.result || {}).replaced ? 'Replaced' : isSrt(x) ? 'Subtitles added' : 'Copy added';
+function originalWords(x, purge, f) {
+  const p = ((purge || {}).items || []).find(i => i.fix_id === x.id && (x.state === 'undone' ? ['undone_copy', 'undone_copy_link_only'] : ['held_original']).includes(i.kind));
+  if (!p) return x.state === 'undone' && (x.result || {}).replaced ? 'original is back' : ''; // a copy beside its original took nothing away
+  const held = p.kind === 'held_original', what = held ? 'original' : 'copy';
+  if (p.state === 'gone') return `${what} deleted`;
+  // A date is a promise: only where the film's own library lets the service delete by itself.
+  const l = (f.libs || []).find(l => l.root === p.root) || (f.libs || []).find(l => (p.pool_name || p.name || '').startsWith(l.root.replace(/\/+$/, '') + '/'));
+  if (f.answer === 'no' || !l || !(held ? (l.settings || {}).auto_purge && !l.delete_waits : l.undone_copies_purge)) return held ? 'deletion paused' : 'copy kept';
+  if (p.state === 'waiting' && p.eligible_at && Date.parse(p.eligible_at) > Date.now()) return `${what} deleted after ${esc(when(p.eligible_at).split(',')[0])}`;
+  return p.state === 'eligible' ? `${what} can be deleted now` : `${what} kept`;
 }
-function wireArrPrompt() {
-  const b = $('#arrno'); if (b) b.onclick = () => { store.set(ARRPROMPT_KEY, 'hidden'); $('#arrprompt').remove(); };
-}
-// The share question (decision 2026-12-11-share-results-person-sent), asked once on Home after set-up was
-// left; no answer is preselected and leaving it is a no. An older set-up asked it itself ('done').
-const SHAREASK_KEY = 'dpd_share_ask';
-const shareAskHTML = () => S.me.role !== 'owner' || store.get(SHAREASK_KEY) !== 'due' ? '' : `<div class="card" id="shareask"><h3>One question, once</h3><div class="small">${esc(SHARE_QUESTION)}</div>
-  <div class="row" style="margin-top:8px"><button class="outline small" type="button" data-share="yes">Yes</button><button class="outline small" type="button" data-share="no">No</button><span id="sharemsg" class="small" role="status"></span></div>
-  <div class="mut small">Nothing is ever sent by this service. Settings → Share results changes it later and says exactly what a report holds.</div></div>`;
-function wireShareAsk() {
-  const bs = document.querySelectorAll('button[data-share]');
-  bs.forEach(b => b.onclick = async () => {
-    bs.forEach(x => x.disabled = true);
-    try { await api('/settings/sharing', {method: 'PUT', json: {prepare: b.dataset.share === 'yes'}}); }
-    catch (e) { $('#sharemsg').className = 'bad small'; $('#sharemsg').textContent = e.message; bs.forEach(x => x.disabled = false); return; }
-    store.set(SHAREASK_KEY, 'asked'); $('#shareask').remove();
-  });
+function filmsCard(recs, purge, f) {
+  const at = x => Date.parse(x.undone_at || x.finished_at || 0) || 0, rows = recs.filter(x => x.state === 'done' || x.state === 'undone').sort((a, b) => at(b) - at(a));
+  if (!rows.length) return '';
+  return `<section class="card"><h2>Fixed films</h2><ul class="films">${rows.slice(0, FILMROWS).map(x => {
+    const u = UNDO[x.id] || {}, o = originalWords(x, purge, f), id = esc(x.id), busy = u.step === 'busy';
+    const act = u.step === 'ask' || busy ? `<span class="acts"><button data-undo-yes="${id}" ${busy ? 'disabled' : ''}>${busy ? 'Undoing…' : 'Undo'}</button><button class="ghost" data-undo-no="${id}" ${busy ? 'disabled' : ''}>Keep</button></span>`
+      : undoable(x) && f.owner && u.step !== 'done' ? `<button class="link" data-undo="${id}" aria-label="Undo ${esc(x.title || x.source_id)}">Undo</button>` : '';
+    return `<li><span><b>${esc(x.title || x.source_id)}</b><small>${u.step === 'ask' || busy ? `Undo this fix? ${esc(undoOrig(x))}` : u.step === 'bad' ? `<span class="bad">${esc(u.text)}</span>` : u.step === 'done' ? 'Undone' : filmWord(x) + (o ? ' · ' + o : '')}</small></span>${act}</li>`;
+  }).join('')}</ul>${rows.length > FILMROWS ? '<div class="acts"><a href="#/activity?t=history">See all</a></div>' : ''}</section>`;
 }
 // What Home's side column and the report's choice read besides the report, fetched together: the
 // library folders with their free space, the fix and analysis records, the fix hours, the libraries'
@@ -675,38 +662,12 @@ function wireShareAsk() {
 // tokens and notification channels, and the copies waiting for seeding to end. A part that cannot be
 // read is null; its line then says less.
 async function homeContext() {
-  const owner = S.me.role === 'owner', fxOn = !!(S.health && S.health.fixes && S.health.fixes.on), d = device();
-  const [pr, wk, pl, kd, tk, ns, ch, , cn, sd] = await Promise.allSettled([api('/filesystem-probes'), fxOn ? api('/settings/work') : null,
-    api('/settings/placement'), fxOn && d ? api('/devices/' + encodeURIComponent(d.id) + '/fix-kinds') : null,
-    owner ? api('/tokens') : null, owner ? api('/settings/notifications') : null, owner ? api('/notifications/telegram/chats') : null, loadJobs(),
-    owner ? api('/settings/connections') : null, api('/seeding')]);
+  const fxOn = !!(S.health && S.health.fixes && S.health.fixes.on), d = device();
+  const [pr, wk, pl, kd] = await Promise.allSettled([api('/filesystem-probes'), fxOn ? api('/settings/work') : null,
+    api('/settings/placement'), fxOn && d ? api('/devices/' + encodeURIComponent(d.id) + '/fix-kinds') : null, loadJobs()]);
   const val = p => p.status === 'fulfilled' ? p.value : null;
   if (val(wk)) S.work = val(wk);
-  return {fxOn, probes: (val(pr) || {}).probes || [], work: fxOn ? val(wk) || S.work : null, libraries: (val(pl) || {}).libraries || null,
-    kinds: val(kd), tokens: val(tk) ? val(tk).tokens || [] : null, notify: val(ns), chats: val(ch) ? val(ch).chats || [] : null, conns: val(cn), seeding: val(sd)};
-}
-// Copies that wait for seeding to end before they replace their originals, and the waits that ended in
-// the last 7 days (GET /seeding; batched seeding notice decision 2026-12-09). Shown only while replacing
-// originals is on in this version, as the seeding filter is, and only when a list has something.
-// The signal in the same words as the seeding notice (seedingSignal on the server).
-function seedSignal(s) {
-  if (!s) return '';
-  if (s.state === 'seeding') return {qbittorrent: 'qBittorrent says it still seeds', qbittorrent_hint: 'qBittorrent seeds a file of the same name and size', links: 'another link to the file exists'}[s.source] || 'it is probably still seeding';
-  return s.state === 'not_seeding' ? 'seeding seems to have ended; it is checked once more' : 'whether it still seeds is not known';
-}
-// A stopped replace says where the copy and the original are (where: stoppedWhere on the server).
-const SEEDEND = e => e.where ? (e.stopped ? 'No longer waiting: ' : 'The replace did not end cleanly: ') + e.where + '; see Activity'
-  : e.replaced ? 'Seeding ended: replaced its original' : 'Seeding ended: will replace it when nothing plays';
-function seedingCard(sd) {
-  const w = (sd || {}).waiting || [], e = (sd || {}).ended || [];
-  if (!sd || !sd.replace_enabled || !(w.length || e.length)) return '';
-  const fx = id => `#/activity?t=history&a=fx-${esc(encodeURIComponent(id))}`;
-  let h = `<div class="card" id="seedingcard"><h3>Waiting for seeding to end (${w.length})</h3>`;
-  if (w.length) h += `<div class="mut small">Each copy plays now; its original stays until seeding ends, so each film takes twice its space until then.</div><ul class="small">` +
-    w.map(k => { const g = seedSignal(k.seeding); return `<li><a href="${fx(k.fix_id)}">${esc(k.title || k.fix_id)}</a>${g ? ' — ' + esc(g) : ''} <span class="mut">since ${esc(when(k.since))}</span></li>`; }).join('') + `</ul>`;
-  if (e.length) h += `<div class="small" style="margin-top:6px"><b>Last 7 days</b></div><ul class="small">` +
-    e.map(k => `<li><a href="${fx(k.fix_id)}">${esc(k.title || k.fix_id)}</a> — ${esc(SEEDEND(k))} <span class="mut">${esc(when(k.ended_at))}</span></li>`).join('') + `</ul>`;
-  return h + `<div class="small"><a href="#/settings?a=s-libraries">Whether copies replace originals is each library's originals choice →</a></div></div>`;
+  return {fxOn, probes: (val(pr) || {}).probes || [], work: fxOn ? val(wk) || S.work : null, libraries: (val(pl) || {}).libraries || null, kinds: val(kd)};
 }
 // "Check my library" (POST /reports): a read of the media server; nothing is changed.
 const checkCard = (ms, rep) => ms.source === 'none'
@@ -720,70 +681,11 @@ function wireCheck() {
     try { await newReport(); CHECKING = false; route(); } catch (e) { CHECKING = false; if (!$('#gomsg')) return; $('#gomsg').textContent = e.message; go.disabled = false; go.textContent = 'Check my library'; }
   };
 }
-// Tonight's capacity: the fix hours, what was written tonight against the nightly limit, what is
-// queued, and whether work may run now. Without fixes the server is report only.
-const sideRow = (k, val) => `<div class="row small" style="justify-content:space-between"><span>${k}</span><span class="num">${val}</span></div>`;
-function tonightHTML(c) {
-  let h = `<div class="card"><h3>Fix hours</h3>`;
-  if (!c.fxOn) return h + `<div class="small">${offLine('Fixes', ((S.health || {}).fixes || {}).off, FOFF, 'h-fixes')}</div><div class="mut small">Until then this server reports only; nothing is converted.</div></div>`;
-  const w = (c.work || {}).settings, st = (c.work || {}).status || {}, wk = (S.fixes || {}).worker || {};
-  if (!w) return h + `<div class="mut small">The fix hours could not be read.</div></div>`;
-  const limit = w.nightly_rewrite_limit_bytes || 0, used = wk.tonight_bytes || 0;
-  const q = ((S.fixes || {}).fixes || []).filter(x => x.state === 'queued' || x.state === 'running');
-  h += sideRow('Every night', `${esc(w.window_start)}–${esc(w.window_end)}`) + sideRow('Written tonight', `${gb(used)} / ${gb(limit)}`);
-  h += `<div class="pbar" aria-hidden="true"><i style="width:${limit ? Math.min(100, Math.round(used / limit * 100)) : 0}%"></i></div>`;
-  const now = st.open ? 'open now' : st.next_open ? 'opens ' + esc(when(st.next_open)) : 'your breaks cover every fix hour';
-  return h + `<div class="mut small">${now} · ${plural(q.length, 'fix', 'fixes')} queued (${gb(q.reduce((t, x) => t + (x.size || 0), 0))}) · room for ${gb(Math.max(0, limit - used))} more tonight</div></div>`;
-}
-// A library that lets a fix make a copy: kept side by side, or, where this version replaces originals, in their place.
-const makesCopies = l => (l.settings || {}).preset === 'side_by_side' || (replaceOn() && isReplacePreset((l.settings || {}).preset));
-const copiesAllowed = c => (c.libraries || []).some(makesCopies);
-const consentGiven = c => !!((((c.work || {}).settings || {}).lossless_consent || {}).granted);
-const agentToken = c => c.tokens ? c.tokens.some(t => t.role === 'agent' && t.state === 'live') : null;
-// Every library has answered the originals question (its preset is no longer report only).
-const originalsAnswered = c => !!c.libraries && c.libraries.length > 0 && c.libraries.every(l => (l.settings || {}).preset !== 'report_only');
-// Home's share reminder (GET /share/status): only while preparing shareable results is on and the report
-// has a row that contradicts the shipped profile, or that it does not cover, the owner was not shown yet.
-// Reaching the report in Settings → Share results marks those rows seen (POST /share/seen).
-const shareReminderHTML = st => !st || !st.prepare || !st.remind ? '' : `<div class="card" id="sharereminder"><h3>Player results to share</h3>
-  <div class="small">${plural(st.new, 'new result')} from your players ${st.new === 1 ? 'differs' : 'differ'} from the shipped device profile. Sharing the report helps correct the profile for everyone; you review it and post it yourself.</div>
-  <div class="small"><a href="#/settings?a=s-sharing">Review the report →</a></div></div>`;
-// The "Agent-ready" line: an assistant can do the whole job when a device is named, the lossless
-// consent is given, a library allows copies and an agent token exists (only the owner reads tokens).
-function agentHTML(c) {
-  const d = device(), tok = agentToken(c);
-  const need = [[!!d, 'name a device'], [c.fxOn, 'turn fixes on'], [!c.fxOn || consentGiven(c), 'give the lossless consent'], [copiesAllowed(c), 'let a library keep copies'], [tok !== false, 'create an agent token']].filter(x => !x[0]).map(x => x[1]);
-  const line = need.length ? `Not agent-ready yet: ${esc(need.join(', '))}.`
-    : `✓ Agent-ready: an assistant can propose plans for ${esc(d.name)}. Lossless fixes within your rules start on their own; anything lossy waits for you.`;
-  return `<div class="card"><h3>Agent</h3><div class="small">${line}</div>${tok === null ? '<div class="mut small">Whether an agent token exists is the owner\'s to see.</div>' : ''}<div class="small"><a href="#/help?a=h-token">How an assistant connects →</a></div></div>`;
-}
 // A fix whose copy sits beside its original: done, past the canary check (or no canary), no regression.
 const isConfirmedCopy = fx => !!fx && fx.state === 'done' && (!fx.canary || fx.canary_state === 'passed') && !fx.regression;
-const confirmedCopies = () => Object.values(newestFix()).filter(isConfirmedCopy);
-// The verdict block: a dateline, one "credits" row per verdict, one proportional
-// bar (decoration only; the numbers carry the meaning) and the fixed-copy inventory.
+// The verdicts of the proportional bar on Home, in its order (decoration only: the numbers carry the meaning).
 const CREDITS = [['direct_play_expected', 'ok', 'cr-ok'], ['plays_with_reduced_quality', '', 'cr-low'],
   ['will_not_direct_play', 'acc', 'cr-no'], ['unknown', 'unk', 'cr-unk']];
-function verdictBlock(rep, fixed) {
-  const sm = rep.summary, by = sm.bytes_by_verdict || {}, bv = {};
-  for (const [k] of CREDITS) bv[k] = Math.max(0, Number((sm.by_verdict || {})[k]) || 0);
-  const who = rep.device_name ? `For ${esc(rep.device_name)} (${esc(rep.profile.name)})` : esc(rep.profile.name);
-  let h = `<section class="verdict" aria-label="Verdict"><div class="dateline">${who} · library of ${plural(sm.files || 0, 'file')} · checked ${esc(when(rep.created_at))}</div>`;
-  for (const [k, cls, pat] of CREDITS) h += `<a class="cr" href="#/library?v=${k}"><b class="crn ${cls}">${bv[k]}</b><span class="crl"><i class="sw-pat ${pat}" aria-hidden="true"></i>${VERDICT[k][1]}</span><span class="crs">${gb(by[k])}</span></a>`;
-  h += `<div class="vbar" aria-hidden="true">` + CREDITS.filter(c => bv[c[0]] > 0).map(([k, , pat]) => `<i class="${pat}" style="flex-grow:${bv[k]}"></i>`).join('') + `</div>`;
-  // A copy that took its original's name sits beside nothing: it is counted apart.
-  const took = fixed.filter(x => (x.result || {}).replaced).length; fixed = fixed.filter(x => !(x.result || {}).replaced);
-  if (took) h += `<div class="inv">${plural(took, 'fixed copy', 'fixed copies')} took the original's name</div>`;
-  if (fixed.length) h += `<div class="inv">${plural(fixed.length, 'fixed copy', 'fixed copies')} ${fixed.length === 1 ? 'sits' : 'sit'} beside ${fixed.length === 1 ? 'its original' : 'their originals'} · <span class="num">originals ${gb(fixed.reduce((t, x) => t + (x.size || 0), 0))}</span>${copiesKept(fixed.length)}</div>`;
-  return h + `</section>`;
-}
-// The published copies' bytes beside the originals' line (GET /fixes totals). The total counts every
-// copy in the library, a test copy not yet confirmed too, so a different count is named.
-function copiesKept(confirmed) {
-  const pc = ((S.fixes || {}).totals || {}).published_copies;
-  if (!pc || !pc.count) return '';
-  return ` · <span class="num">${pc.count === confirmed ? 'copies' : 'all ' + plural(pc.count, 'published copy', 'published copies')} ${gb(pc.bytes)}</span>`;
-}
 
 // ---- The report → choice (design user-flow-v1, conditions 1–2) -----------------------------
 // The report grouped by what the TV needs, advice only → fixes that make a copy → cannot be fixed
@@ -898,7 +800,7 @@ const itemSpots = items => items.map(i => ({path: i.server_path, size: fixBytes(
 const shortHTML = (sp, these = 'these copies') => sp && sp.short
   ? `<div class="small bad">${sp.libShort ? `<b>Not enough space: ${these} need about ${gb(sp.need)}, ${gb(sp.free)} is free</b>${sp.floor ? ` and ${gb(sp.floor)} must stay free` : ''}. ` : ''}` +
     `${sp.scratchShort ? `<b>Not enough scratch space: the largest film needs about ${gb(sp.scratchNeed)} there while it converts, ${gb(sp.scratchFree)} is free.</b> ` : ''}` +
-    `About ${sp.fit} of ${plural(sp.n, 'film')} fit; a film that does not fit waits in the queue until there is room, and one that fits goes before it.</div>` : '';
+    `About ${sp.fit} of ${plural(sp.n, 'film')} fit; the rest wait for room.</div>` : '';
 function groupHTML(g, c) {
   const n = g.films.length;
   const nums = g.sec === 'copy' ? `${plural(n, 'film')} · ${nightsWord(nightsOf(g.bytes, c))} · keeps <span class="num">${gb(g.bytes)}</span> more · <span class="num">${gb(workSpace(g.max, c))}</span> working space while converting`
@@ -909,7 +811,7 @@ function groupHTML(g, c) {
     g.off ? `<div class="mut small">This fix is off on this server. <a href="#/help?a=h-fixes">How to turn it on →</a></div>` : ''].join('');
   const shown = g.films.slice(0, 50).map(x => esc(x.file.title)).join(', ') + (n > 50 ? `, and ${n - 50} more` : '');
   return `<div class="st ${g.sec === 'copy' ? 'wait' : g.sec === 'advice' ? 'done' : 'skip'} wrow" data-group="${esc(g.sec + '/' + g.key)}"><div class="wh"><span class="sw">${esc(g.label)}</span></div>
-    ${g.sec === 'copy' ? shortHTML(spaceFor(filmSpots([g]), c)) : ''}<div class="small">${nums}</div>${notes}<details class="small"><summary>Details</summary><div class="mut">${g.formats.map(esc).join(' · ')}</div><div>${shown}</div></details></div>`;
+    ${g.sec === 'copy' ? shortHTML(spaceFor(filmSpots([g]), c)) : ''}<div class="small">${nums}</div>${notes}<details class="more small"><summary>Details</summary><div class="mut">${g.formats.map(esc).join(' · ')}</div><div>${shown}</div></details></div>`;
 }
 // The whole report by section, with the copies' total against the free space.
 function groupsHTML(gs, c) {
@@ -923,14 +825,12 @@ function groupsHTML(gs, c) {
   const copy = gs.groups.filter(g => g.sec === 'copy');
   if (copy.length) {
     const t = copy.reduce((a, g) => ({films: a.films + g.films.length, bytes: a.bytes + g.bytes, max: Math.max(a.max, g.max)}), {films: 0, bytes: 0, max: 0});
-    h += `<div class="card small">${shortHTML(spaceFor(filmSpots(copy), c), 'the copies')}<b>In total:</b> ${plural(t.films, 'film')} to copy · ${nightsWord(nightsOf(t.bytes, c))} · the copies keep <span class="num">${gb(t.bytes)}</span> more on your library disk, against ${freeWords(c)} · up to <span class="num">${gb(workSpace(t.max, c))}</span> of working space while one film converts.</div>`;
+    h += `<div class="card small">${copy.length > 1 ? shortHTML(spaceFor(filmSpots(copy), c), 'the copies') : ''}<b>In total:</b> ${plural(t.films, 'film')} to copy · ${nightsWord(nightsOf(t.bytes, c))} · the copies keep <span class="num">${gb(t.bytes)}</span> more on your library disk, against ${freeWords(c)} · up to <span class="num">${gb(workSpace(t.max, c))}</span> of working space while one film converts.</div>`;
   }
   if (gs.fixed) h += `<div class="mut small">${fixedWords(gs)} — see Activity.</div>`;
   if (gs.unknown) h += `<div class="mut small">${plural(gs.unknown, 'film')} not known yet — <a href="#/library?v=unknown">Library</a> says why.</div>`;
   return h;
 }
-// One line per section of the report: its title and how many films.
-const foundLines = gs => RSECTIONS.map(([sec, title]) => { const l = gs.groups.filter(g => g.sec === sec); return l.length ? `<li>${title}: ${plural(l.reduce((t, g) => t + g.films.length, 0), 'film')}</li>` : ''; }).join('');
 // The choice after the report: the step it is on and the key that makes a double click one plan.
 let CHOICE = {};
 const RISKNOTE = x => `We work out what your TV plays from what your media server reports. That is sometimes wrong. If it is, the copies use about ${gb(x)} and still won't play directly. ${origNever()} Copies can be undone.`;
@@ -1085,7 +985,7 @@ screens.report = async v => {
   const held = heldByPlans(open);
   const draw = () => {
     const gs = reportGroups(rep, held);
-    let h = `<p class="sub">For ${deviceWords()} · library of ${plural(rep.summary.files || 0, 'file')} · checked ${esc(when(rep.created_at))}. Nothing has been changed.</p>`;
+    let h = `<p class="sub">For ${deviceWords()} · ${plural(rep.summary.files || 0, 'file')} · checked ${esc(when(rep.created_at))}</p>`;
     h += hdr10PlusNote() + connNotes(rep);
     h += gs.groups.length ? groupsHTML(gs, c) + choiceHTML(rep, c, gs, dry, open)
       : `<div class="card">Nothing to fix for this device.${gs.fixed ? ` ${fixedWords(gs)} — see Activity.` : ''}${open && open.length ? openPlansHTML(open) : ''}</div>`;
@@ -1094,101 +994,99 @@ screens.report = async v => {
   };
   draw();
 };
-// "copies supported" / "copies not possible" for one library's probe.
-function copiesWord(x) {
-  const sbs = (x.allowed_presets || []).find(a => a.preset === 'side_by_side') || {};
-  if (!x.probe) return '— not checked yet';
-  if (x.probe.error) return '— could not be checked';
-  return sbs.filesystem_supports ? '— copies supported' : '— copies not possible on this filesystem';
+
+// ---- The one question (decision 2026-12-23-one-question-interface) -----------------------------
+// "Replace the files your TV can't play?" is asked on the first run, on Home while it has no answer, and
+// in Settings. GET/PUT /settings/replace holds it; one save, or nothing. QA is what is picked on the page.
+let QA = {pick: '', torrents: '', msg: ''};
+async function loadAnswer() { try { return await api('/settings/replace'); } catch (e) { return null; } }
+const undoLimit = days => days ? `Undo lasts ${plural(days, 'day')}; then originals are deleted permanently.` : 'Originals are deleted at once and cannot come back.';
+// Why "Yes" cannot be picked at all, as HTML; '' when it can.
+function whyNoYes(rv) {
+  const fx = (S.health || {}).fixes || {}, libs = rv.libraries || [];
+  if (settingsOff()) return settingsOff();
+  if (!libs.length) return 'No library folders are set. <a href="#/help?a=h-libraries">How to set them</a>';
+  if (!fx.on) return offLine('Fixing', fx.off, FOFF, 'h-fixes');
+  return libs.every(l => l.blocked) ? 'Your folders cannot replace files.' : '';
+}
+const blockedHTML = rv => {
+  const bad = (rv.libraries || []).filter(l => l.blocked);
+  return bad.length ? `<details class="small mut"><summary>${bad.length === rv.libraries.length ? 'Why' : `${plural(bad.length, 'folder')} will only be listed`}</summary>${bad.map(l => `<div><code>${esc(l.root)}</code> ${esc(l.why)}</div>`).join('')}</details>` : '';
+};
+const optHTML = (name, value, on, off, label, helper) => `<label class="opt"><input type="radio" name="${name}" value="${value}" ${on ? 'checked' : ''} ${off ? 'disabled' : ''}><span><b>${label}</b>${helper ? `<small>${helper}</small>` : ''}</span></label>`;
+function questionHTML(rv, {save = 'Finish', back = '', now = ''} = {}) {
+  if (!rv) return `<h2>Replace the files your TV can't play?</h2><p class="bad">The answer could not be read.</p>`;
+  const no = whyNoYes(rv), e = rv.expired || {}, yes = QA.pick === 'yes';
+  let h = `<h2>Replace the files your TV can't play?</h2><p class="mut">We make verified lossless copies. ${undoLimit(rv.undo_days)}</p><div role="radiogroup" aria-label="Replace the files your TV can't play?">` +
+    optHTML('q', 'yes', yes, no, 'Yes, replace files', no || 'You check one test film per kind of problem; the rest follow by themselves.') +
+    optHTML('q', 'no', QA.pick === 'no', settingsOff(), 'No, list only', 'Nothing on disk is copied, moved or deleted.') + '</div>';
+  if (yes && rv.ask_torrents) h += `<h3>Do torrents download straight into these folders?</h3><div class="pair2" role="radiogroup" aria-label="Do torrents download straight into these folders?">` +
+    optHTML('qt', 'no', QA.torrents === 'no', '', 'No') + optHTML('qt', 'yes', QA.torrents === 'yes', '', 'Yes') + '</div>';
+  if (yes && QA.torrents === 'yes' && rv.ask_torrents) h += '<p class="mut">Torrent files must stay, so those folders are only listed.</p>';
+  if (yes && e.count) h += `<p class="bad" id="qexp">${plural(e.count, 'older original')} (${gb(e.bytes)}) may be deleted at once.</p>`;
+  if (yes || (no && !settingsOff())) h += blockedHTML(rv);
+  if (now === 'custom') h += '<p class="mut">Now: custom, per library. Saving here replaces that.</p>';
+  // The same yes again is worth saving when it answers something new.
+  const ready = (QA.pick !== now || (yes && (rv.ask_torrents || e.count))) && (QA.pick === 'no' || (yes && (!rv.ask_torrents || QA.torrents)));
+  return h + `<div class="acts">${back ? `<a class="btn ghost" href="${back}">Back</a>` : ''}<button id="qsave" ${ready && !settingsOff() ? '' : 'disabled'}>${save}</button></div><p id="qmsg" class="bad" role="alert">${esc(QA.msg)}</p>`;
+}
+// Draws the question into box and saves it; saved(view) runs after the server has it.
+function askQuestion(box, rv, opts, saved) {
+  const draw = () => {
+    box.innerHTML = questionHTML(rv, opts);
+    box.querySelectorAll('input[name="q"]').forEach(r => r.onchange = () => { QA = {pick: r.value, torrents: QA.torrents, msg: ''}; draw(); focusOn('q', r.value); });
+    box.querySelectorAll('input[name="qt"]').forEach(r => r.onchange = () => { QA.torrents = r.value; QA.msg = ''; draw(); focusOn('qt', r.value); });
+    const b = box.querySelector('#qsave'); if (!b) return;
+    b.onclick = async () => {
+      b.disabled = true; b.textContent = 'Saving…';
+      const json = {answer: QA.pick};
+      if (QA.pick === 'yes') {
+        if (rv.ask_torrents) json.torrents_in_library = QA.torrents === 'yes';
+        json.expired_shown = (rv.expired || {}).count || 0;
+      }
+      try { const v = await api('/settings/replace', {method: 'PUT', json}); QA = {pick: '', torrents: '', msg: ''}; await saved(v); return; }
+      catch (e) { QA.msg = e.message; }
+      // What it was asked about may have changed: read it again and let the person answer that.
+      rv = (await loadAnswer()) || rv; draw();
+    };
+  };
+  const focusOn = (n, val) => { const el = box.querySelector(`input[name="${n}"][value="${val}"]`); if (el) el.focus(); };
+  draw();
 }
 
-// ---- First run (design product-surface-v1 §4, hybrid) -----------------------------------------
-// #/setup walks the owner through 0) sign-in (done by the time this draws: the page asks for the setup
-// code or a token on the first refused call), 1) the media server, 2) the device, 3) whether to ask
-// Jellyfin's forecast, 4) the first report, 5) the originals question per library, 6) the consent card:
-// test fixes, or stay with the report, 7) only after "allow", and optional: a message when the test film is
-// ready (decision 2026-12-22-new-user-journey). Every step is state the server holds, so the wizard resumes
-// at the first step not done, in any browser. Stopping is allowed at any step and leaves the server
-// report-only. This browser remembers only how set-up was left ('later', 'report_only', 'allowed'; 'done' is
-// an older version's), so Home stops sending the owner here.
-const SETUP_KEY = 'dpd_setup';
-const WSTEPS = ['Your account', 'Media server', 'Your device', 'Forecast', 'What we found', 'Originals', 'Test fixes', 'Tell me when it is ready'];
-const WASK = 7; // the steps that ask; the one after them is optional and stands outside the count
+// ---- First run ----------------------------------------------------------------------------------
+// Four screens: the account (index.html, before this draws), the media server, the device, the question.
+// Every step is state the server holds, so it resumes at the first one not done, in any browser.
+const WSTEPS = ['Account', 'Media server', 'Device', 'Files'];
 const deviceStepDone = () => S.devicesKept ? !!device() : deviceChosen();
-// The first visit of the owner to Home, with no media server yet and set-up never put off.
-const firstRunDue = ms => !!S.settings && S.me.role === 'owner' && ms.source === 'none' && ms.editable !== false && !store.get(SETUP_KEY);
-// What the wizard reads: the latest report for the device, the libraries' originals choice (the owner's
-// to read; null when it cannot be read) and the library folders with their trial.
-async function wizardState() {
-  const ms = S.settings ? S.settings.media_server : {source: 'none'};
-  await loadDevices();
-  let rep = null; if (ms.source !== 'none' && deviceStepDone()) { try { rep = await latestReport(); } catch (e) {} }
-  const fxOn = !!((S.health || {}).fixes || {}).on;
-  const [ov, pr, wk, fr, ff] = await Promise.allSettled([api('/settings/originals'), api('/filesystem-probes'), fxOn ? api('/settings/work') : null, api('/settings/forecast'), rep ? loadFirstFix() : null]);
-  const o = ov.status === 'fulfilled' ? ov.value : null, probes = pr.status === 'fulfilled' ? pr.value.probes || [] : [];
-  const work = wk.status === 'fulfilled' ? wk.value : null, first = ff.status === 'fulfilled' ? ff.value : null, fc = fr.status === 'fulfilled' ? fr.value : null;
-  // Done too when it is not the owner's to choose here; a switch that cannot be read holds nobody up.
-  const forecastDone = !fc || fc.answered || !!forecastLocked(fc);
-  const libs = o ? o.libraries || [] : null;
-  const roots = libs ? libs.map(l => l.root) : probes.map(p => p.root);
-  const done = [true, ms.source !== 'none', deviceStepDone(), forecastDone, !!rep, !!libs && libs.some(libAnswered), !!(first || {}).allowed, false];
-  return {ms, rep, o, libs, probes, roots, done, work, fc, first};
-}
-const wizardNext = () => { if (location.hash === '#/setup') route(); else location.hash = '#/setup'; };
-// One step by number, drawn again when it is already the address.
+// The owner's visit to Home before a media server is connected starts here.
+const firstRunDue = ms => !!S.settings && S.me.role === 'owner' && ms.source === 'none' && ms.editable !== false;
+// The next step; its address may be the one already open.
 const wizardAt = n => { const h = '#/setup?s=' + n; if (location.hash === h) route(); else location.hash = h; };
+let WIZCONN = ''; // the name the media server gave, said once on the next step
 screens.setup = async v => {
-  const gen = routeGen; // a slow step (the media server's device list) must not draw over another screen
+  const gen = routeGen; // a slow step must not draw over another screen
   const q = new URLSearchParams(location.hash.split('?')[1] || '');
   v.innerHTML = `<div class="onb-card mut">Loading…</div>`;
-  const st = await wizardState(), first = st.done.findIndex(x => !x), open = first < 0 ? WASK : first;
+  if (S.me.role !== 'owner') { v.innerHTML = `<div class="onb-card">${settingsOff()}</div>`; return; }
+  await loadDevices();
+  const ms = S.settings ? S.settings.media_server : {source: 'none'}, open = ms.source === 'none' ? 1 : !deviceStepDone() ? 2 : 3;
   // An earlier step may be opened again; a later one only once the steps before it are done.
-  const at = q.has('s') ? Math.max(0, Math.min(Math.floor(+q.get('s')) || 0, open)) : open;
-  // "Step N of 7" and a thin bar over one small card; Back and "Set up later" under it.
-  const n = Math.min(at + 1, WASK), pct = Math.round(n / WASK * 100);
-  let h = `<div class="onb-prog" aria-label="Set-up progress"><div class="small mut">${at < WASK ? `Step ${n} of ${WASK}` : 'Optional'} · ${esc(WSTEPS[at])}</div>` +
-    `<div class="onb-bar" role="progressbar" aria-valuemin="1" aria-valuemax="${WASK}" aria-valuenow="${n}"><i style="width:${pct}%"></i></div></div>`;
-  if (S.me.role !== 'owner') {
-    v.innerHTML = h + `<div class="onb-card small">${settingsOff()} Setting up is the owner's: sign in with the owner account, the setup code from the service's log or an owner token.</div>`;
-    return;
-  }
-  h += `<section class="onb-card" id="wstep" aria-label="${esc(WSTEPS[at])}">${await WIZARD[at](st)}</section>`;
+  const at = Math.max(1, Math.min(q.has('s') ? Math.floor(+q.get('s')) || 1 : open, open));
+  const body = at === 1 ? wizServer() : at === 2 ? await wizDevice() : '', rv = at === 3 ? await loadAnswer() : null;
   if (gen !== routeGen) return;
-  h += `<div class="onb-foot small">${at > 1 && at < WASK ? `<a href="#/setup?s=${at - 1}">← Back</a>` : '<span></span>'}` +
-    (at > 0 && at < 6 ? `<button id="wlater" class="ghost small" type="button">Set up later</button>` : '') + `</div>`;
-  if (at > 0 && at < 6) h += `<div class="mut small onb-note">Each step is saved as you go. Stop at any point and this server only reports — nothing in your library is changed.</div>`;
-  v.innerHTML = h;
-  const later = $('#wlater');
-  if (later) later.onclick = () => leaveSetup(store.get(SETUP_KEY) || 'later');
-  await (WIRE[at] || (() => {}))(v, st);
+  v.innerHTML = `<div class="onb-prog" aria-label="Step ${at + 1} of ${WSTEPS.length}">${WSTEPS.map((s, i) => `<i class="${i <= at ? 'on' : ''}"></i>`).join('')}</div><section class="onb-card" id="wstep" aria-label="${WSTEPS[at]}">${body}</section>`;
+  if (at === 1) wireServer(() => screens.setup(v), r => { WIZCONN = r.connected_to || ''; wizardAt(2); });
+  if (at === 2) wireWizDevice();
+  if (at === 3) askQuestion($('#wstep'), rv, {back: '#/setup?s=2'}, () => { location.hash = '#/home'; });
 };
-// The sign-in, said back: how this page is signed in, and what to do after a setup code.
-function wizSignIn() {
-  const s = session || {};
-  let h = `<h2>Signed in</h2>`;
-  if (s.via === 'local' || s.login_required === false) h += `<div class="small">This page runs on the same computer as the service, so it needs no sign-in. Opened from another computer, it asks for the one-time setup code from the service's log or a token.</div>`;
-  else if (s.name === 'setup-code') h += `<div class="small">Signed in with the one-time setup code. It works only once: before you leave, make an owner token for yourself under Settings → Agents &amp; access and keep it in your password manager. The page keeps a session cookie, never the code or a token; Log out ends it.</div>`;
-  else h += `<div class="small">Signed in as <b>${esc(s.name || S.me.name || 'owner')}</b>. The page keeps a session cookie, never the token; Log out ends it.</div>`;
-  return h + `<div class="row" style="margin-top:12px"><a class="btn" href="#/setup">Continue →</a></div>`;
+// 2) The media server: its kind, address and key, tested before they are saved.
+function wizServer() {
+  const m = S.settings.media_server;
+  return `<h2>Connect your media server</h2><p class="mut">Enter your Jellyfin, Emby or Plex address and API token.</p>${serverFields('Connect')}` +
+    (m.source !== 'none' && !S.kindPick ? '<p><a href="#/setup?s=2">Keep the current one</a></p>' : '');
 }
-// 1) The media server: kind, address, key, "Test and save"; then which library folders this service reads.
-// A good save stays here and says what it reached (WIZCONN, the name the server gave), so the person sees
-// that it worked before going on.
-let WIZCONN = '';
-const wizConnected = () => {
-  const m = S.settings.media_server, refused = m.sessions_refused;
-  return `<div class="banner ${refused ? 'warn' : 'ok'} small" id="wconn" role="status"><b>✓ Connected</b> to ${esc(WIZCONN || cap1(kindName(m.kind)))}${refused ? '. The reports work, but this key cannot see what is playing: see below.' : '.'}</div>`;
-};
-function wizServer(st) {
-  const folders = st.probes.length ? st.probes.map(x => `<code>${esc(x.root)}</code> ${esc(copiesWord(x))}`).join(' · ')
-    : 'none are set (<code>PLAYDOCARR_LIBRARY_ROOTS</code>), so this service will report only and fix nothing.';
-  let h = `<h2>Connect your media server</h2><div class="mut small">Its kind, its address and an API key — tested with one read before anything is saved.</div>${st.done[1] ? wizConnected() : ''}${serverHTML()}`;
-  h += `<div class="small">Library folders this service may read: ${folders}</div>`;
-  if (st.done[1]) h += `<div class="row" style="margin-top:12px"><a class="btn" href="#/setup">Continue →</a></div>`;
-  h += `<details class="small" style="margin-top:14px"><summary>Which servers and devices are tested?</summary>${setupsHTML()}</details>`;
-  return h;
-}
-// The tested-setups table: one row per catalogue profile, as GET /profiles serves it
+// The tested-setups table on Devices: one row per catalogue profile, as GET /profiles serves it
 // (server, device, app, status from the profile's own verified and checked_on). Profile text is data: esc.
 const SETUPS_WORDS = 'A row tested on one device is a forecast for yours until playback there confirms it.';
 function setupsHTML() {
@@ -1199,64 +1097,61 @@ function setupsHTML() {
     rows.map(r => `<tr><td>${esc(r.server)}</td><td>${esc(r.device)}</td><td>${esc(r.app)}${r.app_version ? ' ' + esc(r.app_version) : ''}</td><td>${status(r)}</td></tr>`).join('') +
     `</table><div class="mut small" style="margin-top:6px">${SETUPS_WORDS}</div>`;
 }
-// After the device, the optional connections: said here, set in Settings → Connections at any time.
-const WIZ_ARR = `<div class="small" style="margin-top:10px">Optional: if you use Radarr, Sonarr or qBittorrent, connect them in <a href="#/settings?a=s-arr">Settings → Connections</a>, now or later. Radarr and Sonarr are then asked to rescan after each fix; qBittorrent is only read, to keep the original of a file it still seeds.</div>`;
-// 2) The device: from the players the media server has seen, or straight from the profile catalogue, so a
-// server with no viewing history still works. It can be bound to a real player later, on Devices.
-async function wizDevice(st) {
-  const d = device();
-  let h = `<h2>Name the device you watch on</h2>`;
-  if (!S.devicesKept) return h + `<div class="small">This server keeps no named devices. Choose the profile your device plays as on <a href="#/devices">Devices</a>.</div>` +
-    (st.done[2] ? `<div class="row" style="margin-top:12px"><a class="btn" href="#/setup">Continue →</a></div>` : '');
-  if (d) return h + `<div class="small ok">✓ ${deviceWords()}</div><div class="mut small">Change it, add another or bind it to a player on <a href="#/devices">Devices</a>.</div>${WIZ_ARR}<div class="row" style="margin-top:12px"><a class="btn" href="#/setup">Continue →</a></div>`;
+// 3) The device: a player the media server has seen, or a TV profile, so that a server with no viewing
+// history works too. Its name is taken from the choice; Devices renames it.
+async function wizDevice() {
+  const d = device(), conn = WIZCONN ? `<p class="ok" id="wconn" role="status">✓ Connected to ${esc(WIZCONN)}</p>` : '';
+  if (!S.devicesKept) return `<h2>Which device do you watch on?</h2><p class="mut">Choose its profile on <a href="#/devices">Devices</a>.</p>`;
   try { S.players = (await api('/players')).players || []; } catch (e) {}
   await loadKnown();
-  const seen = (S.players || []).filter(p => p.last_seen && p.state !== 'not_mine' && !deviceOf(p.id)), known = unboundKnown();
-  h += `<div class="mut small">The name is what you, the notifications and an assistant call it ("Living-room TV"). Pick a player your media server knows, or choose the profile yourself: no viewing history is needed.</div>`;
-  h += seen.length || known.length ? `<label for="wplayer">Your player</label><select id="wplayer"></select>` +
-      (known.length ? `<div class="mut small">${KNOWN_WORDS}: it has signed in to your media server, and what it plays is learnt once something is watched on it.</div>` : '') +
-      (splitKnown(known).older.length ? `<div class="small"><button id="wolder" type="button" class="ghost small">Show older devices (${splitKnown(known).older.length})</button></div>` : '')
-    : `<div class="small" style="margin-top:8px">No player seen yet — that is fine. Choose the profile below; bind the device to a real player later on Devices, after something was watched on it.</div>`;
-  h += `<label for="wname">Name</label><input id="wname" maxlength="${DEVNAME_MAX}" autocomplete="off" placeholder="Living-room TV">
-    <label for="wprof">Plays as (profile)</label><select id="wprof">${profileOptions(newProfile(confirmedProfile()))}</select>
-    <div class="row" style="margin-top:12px"><button id="wdev">Save the device</button><span id="wmsg" class="mut small" role="status"></span></div>`;
-  return h;
+  return `${conn}<h2>Which device do you watch on?</h2><p class="mut">Pick from devices seen on your server, or choose a TV profile.</p>
+    <label for="wplayer">Device</label><select id="wplayer"></select>
+    <div id="wprofbox" class="hide"><label for="wprof">Closest TV profile</label><select id="wprof">${profileOptions('')}</select></div>
+    <div class="acts"><a class="btn ghost" href="#/setup?s=1">Back</a><button id="wdev" ${d ? '' : 'disabled'}>Continue</button></div><p id="wmsg" class="bad" role="alert"></p>`;
 }
 function wireWizDevice() {
-  const sel = $('#wplayer'), name = $('#wname'), prof = $('#wprof'), b = $('#wdev');
+  const sel = $('#wplayer'), prof = $('#wprof'), b = $('#wdev'), d = device();
   if (!b) return;
-  const seen = (S.players || []).filter(p => p.last_seen && p.state !== 'not_mine' && !deviceOf(p.id)), known = unboundKnown();
-  if (sel) {
-    // Player and app names are untrusted: Option sets them as text, an optgroup's label is a property.
-    sel.append(new Option('None of these — choose the profile below', ''));
-    const group = (label, list, words) => {
-      if (!list.length) return;
-      const g = document.createElement('optgroup'); g.label = label;
-      for (const p of list) g.append(new Option(words(p), p.id));
-      sel.append(g);
-    };
-    group('Seen playing', seen, p => `${p.device || 'unnamed device'} — ${p.client || 'app'}${p.client_version ? ' ' + p.client_version : ''}`);
-    const {recent, older} = splitKnown(known), words = k => `${k.device || 'unnamed device'} — ${k.client || 'app'}${k.client_version ? ' ' + k.client_version : ''}${k.last_activity ? ' · last active ' + when(k.last_activity) : ''}`;
-    group(KNOWN_WORDS, recent, words);
-    const more = $('#wolder');
-    if (more) more.onclick = () => { group('Older devices', older, words); more.remove(); sel.focus(); };
-    sel.onchange = () => {
-      const p = seen.find(x => x.id === sel.value) || known.find(x => x.id === sel.value); if (!p) return;
-      name.value = uniqueDevName(fitDevName([fitDevName(p.device), fitDevName(p.client)].filter(Boolean).join(' — ')) || 'Device');
-      // No accepted or single suggested profile (the same app runs on different boxes): the owner chooses.
-      const pid = p.profile_id || p.suggested_profile;
-      if (pid && [...prof.options].some(o => o.value === pid)) prof.value = pid;
-      else { if (!prof.querySelector('option[value=""]')) prof.prepend(new Option('— choose the profile it plays as —', '')); prof.value = ''; }
-    };
-  }
+  const seen = (S.players || []).filter(p => p.last_seen && p.state !== 'not_mine' && !deviceOf(p.id)), {recent, older} = splitKnown(unboundKnown());
+  const players = seen.concat(recent, older);
+  // Player and app names are untrusted: Option sets them as text, an optgroup's label is a property.
+  sel.append(d ? new Option(d.name, 'keep') : new Option('Choose…', ''));
+  const group = (label, list, opt) => {
+    if (!list.length) return;
+    const g = document.createElement('optgroup'); g.label = label;
+    for (const x of list) g.append(opt(x));
+    sel.append(g);
+  };
+  const player = p => new Option(`${p.device || 'unnamed device'} — ${p.client || 'app'}`, 'p:' + p.id);
+  group('Seen on your server', seen.concat(recent), player);
+  group('TV profiles', offeredProfiles(), q => new Option(q.name, 't:' + q.id));
+  group('Older devices', older, player);
+  prof.prepend(new Option('Choose…', '', true, true));
+  const chosen = () => {
+    const val = sel.value, p = val.startsWith('p:') ? players.find(x => x.id === val.slice(2)) : null;
+    if (val.startsWith('t:')) { const q = S.profiles.find(x => x.id === val.slice(2)); return {name: q.name.replace(/ \((built-in|external) player\)$/, ''), profile_id: q.id}; }
+    if (!p) return null;
+    const pid = p.profile_id || p.suggested_profile;
+    return {name: [fitDevName(p.device), fitDevName(p.client)].filter(Boolean).join(' — '), known: !!pid && S.profiles.some(q => q.id === pid), profile_id: pid || '', player_ids: [p.id]};
+  };
+  const look = () => {
+    const c = chosen(), ask = !!c && c.player_ids && !c.known;
+    $('#wprofbox').classList.toggle('hide', !ask);
+    b.disabled = !(sel.value === 'keep' || (c && (!ask || prof.value)));
+  };
+  sel.onchange = prof.onchange = look;
   b.onclick = async () => {
-    const msg = $('#wmsg'), json = {name: name.value.trim(), profile_id: prof.value};
-    if (!json.name) { msg.className = 'bad small'; msg.textContent = 'Give the device a name.'; name.focus(); return; }
-    if (!json.profile_id) { msg.className = 'bad small'; msg.textContent = 'Choose the profile it plays as.'; prof.focus(); return; }
-    if (sel && sel.value) json.player_ids = [sel.value];
-    b.disabled = true; msg.className = 'mut small'; msg.textContent = 'Saving…';
-    try { await api('/devices', {method: 'POST', json}); S.report = null; await loadDevices(); wizardNext(); }
-    catch (e) { msg.className = 'bad small'; msg.textContent = e.message; b.disabled = false; }
+    WIZCONN = '';
+    if (sel.value === 'keep') { wizardAt(3); return; }
+    const c = chosen(), json = {name: uniqueDevName(fitDevName(c.name)) || 'Device', profile_id: c.player_ids && !c.known ? prof.value : c.profile_id};
+    if (c.player_ids) json.player_ids = c.player_ids;
+    b.disabled = true; b.textContent = 'Saving…';
+    try {
+      const made = await api('/devices', {method: 'POST', json});
+      // Chosen again after Back: the new one is the device every page is about.
+      if (d && made && made.id) await api('/devices/' + encodeURIComponent(made.id), {method: 'PUT', json: {default: true}});
+      S.report = null; await loadDevices(); wizardAt(3);
+    } catch (e) { $('#wmsg').textContent = e.message; b.disabled = false; b.textContent = 'Continue'; }
   };
 }
 // PLAYDOCARR_PATH_MAP as the container has it (server prefix → prefix here), longest server prefix first.
@@ -1274,20 +1169,15 @@ function mapLocal(p, map) {
   return p;
 }
 const underDir = (p, root) => { const r = root.replace(/\/+$/, ''); return p === r || p.startsWith(r + '/'); };
-// The path check after the first report: do the files the media server names lie under this service's
-// library folders? Only when they do not is the path map asked for.
-function pathCheckHTML(rep, roots) {
-  if (!roots.length) return `<div class="card small mut">No library folders are set (<code>PLAYDOCARR_LIBRARY_ROOTS</code>), so this service reads no file itself: the report rests on what the media server says, and nothing can be fixed. <a href="#/help?a=h-libraries">How to set them →</a></div>`;
-  const paths = (rep.results || []).map(x => (x.file || {}).path).filter(Boolean);
-  if (!paths.length) return '';
-  const map = pathMapOf(), out = paths.filter(p => !roots.some(r => underDir(mapLocal(p, map), r)));
-  // Only the paths are compared here: whether each file is really there is found when it is analysed.
-  if (!out.length) return `<div class="card small ok">✓ Every file the media server names lies under your library folders. Whether each file is really there is checked when it is analysed: a file it cannot find is listed under Activity → History with the reason, and <code>PLAYDOCARR_PATH_MAP</code> is the usual cure. <a href="#/help?a=h-analysis">More →</a></div>`;
-  return `<div class="card small" id="wpaths"><b>The paths do not match.</b> ${out.length} of ${plural(paths.length, 'file')} the media server names ${out.length === 1 ? 'is' : 'are'} not under your library folders (${roots.map(r => `<code>${esc(r)}</code>`).join(', ')}), for example <code>${esc(out[0])}</code>.
-    If the media server sees the files under other paths than this service, set <code>PLAYDOCARR_PATH_MAP</code> in the container settings — <code>server_path=path_here</code>, several separated by <code>;</code> — and restart. Until then those files are reported but not read or fixed. <a href="#/help?a=h-analysis">More →</a></div>`;
+// The first file the media server names outside this service's folders, when most of them are: the paths
+// differ, and nothing can be read or fixed. Only paths are compared, not whether the files are there.
+function pathsApart(rep, roots) {
+  const paths = ((rep || {}).results || []).map(x => (x.file || {}).path).filter(Boolean), map = pathMapOf();
+  const out = roots.length ? paths.filter(p => !roots.some(r => underDir(mapLocal(p, map), r))) : [];
+  return out.length * 2 > paths.length ? out[0] : '';
 }
-// 3) Jellyfin's forecast, asked once (decision 2026-12-11-forecast-default-off-offered): off until the owner
-// says yes. Settings → Fixing carries the same switch with the same words.
+// Jellyfin's forecast, a switch in Settings (decision 2026-12-11-forecast-default-off-offered): off until the owner
+// says yes. Settings → Schedule & storage carries the same switch with the same words.
 const FORECAST_QUESTION = 'Ask Jellyfin how each file would play on your player?';
 const FORECAST_ABOUT = "The service asks Jellyfin's own dry run, inside the work window, one question every few seconds; no film is streamed. It is the stronger evidence: with it on, a fix for a player waits for Jellyfin's answer or for the film being played there.";
 // A connected media server without a dry run (settings.media_server.capabilities.dry_run false: Emby, Plex).
@@ -1297,298 +1187,6 @@ const forecastLocked = fc => [
   noDryRun() ? `Only Jellyfin has a dry run this service can ask; ${esc(kindName(S.settings.media_server.kind))} is never asked.` : '',
   fc.set_by === 'environment' ? `Set by the environment: <code>PLAYDOCARR_FORECAST=${fc.enabled ? 'on' : 'off'}</code> decides this. Remove the variable and restart the service to change it here.` : '',
 ].filter(Boolean).join(' ');
-function wizForecast(st) {
-  const fc = st.fc, locked = fc ? forecastLocked(fc) : '', next = `<div class="row" style="margin-top:12px"><a class="btn" href="#/setup">Continue →</a></div>`;
-  let h = `<h2>${FORECAST_QUESTION}</h2>`;
-  if (!fc) return h + `<div class="small bad">The setting could not be read. It stays as it is; <a href="#/settings?a=s-forecast">Settings → Fixing</a> changes it later.</div>${next}`;
-  if (noDryRun()) return h + `<div class="small" id="wfcskip">Skipped. ${locked}</div>${next}`;
-  h += `<div class="small">${FORECAST_ABOUT}</div>`;
-  if (locked) return h + `<div class="small" id="wfcenv" style="margin-top:8px"><b>${fc.enabled ? 'On' : 'Off'}.</b> ${locked}</div>${next}`;
-  if (fc.answered) h += `<div class="small" style="margin-top:8px">Your answer: <b>${fc.enabled ? 'Yes' : 'Not now'}</b>.</div>`;
-  return h + `<div class="row" style="margin-top:12px"><button id="wfcyes">Yes</button><button id="wfcno" class="outline strong">Not now</button>${fc.answered ? '<a href="#/setup">Continue →</a>' : ''}<span id="wmsg" class="mut small" role="status"></span></div>
-    <div class="mut small"><a href="#/settings?a=s-forecast">Settings → Fixing</a> changes it at any time.</div>`;
-}
-function wireWizForecast() {
-  const yes = $('#wfcyes'), no = $('#wfcno'); if (!yes) return;
-  const answer = async enabled => {
-    const msg = $('#wmsg'); yes.disabled = no.disabled = true; msg.className = 'mut small'; msg.textContent = 'Saving…';
-    try { await api('/settings/forecast', {method: 'PUT', json: {enabled}}); wizardNext(); }
-    catch (e) { msg.className = 'bad small'; msg.textContent = e.message; yes.disabled = no.disabled = false; }
-  };
-  yes.onclick = () => answer(true);
-  no.onclick = () => answer(false);
-}
-// The wizard passes over a question that is not the owner's to answer here; the next step says so.
-const forecastNote = fc => { const why = fc ? forecastLocked(fc) : ''; return why ? `<div class="mut small" id="wfcnote">The forecast question was skipped. ${why}</div>` : ''; };
-// What fixing every film found would need, against what is free now (spaceFor, as the report counts it).
-function wizSpaceHTML(st, gs) {
-  const copy = gs.groups.filter(g => g.sec === 'copy');
-  if (!copy.length) return '';
-  const n = copy.reduce((t, g) => t + g.films.length, 0), sp = spaceFor(filmSpots(copy), {probes: st.probes, work: st.work, libraries: null});
-  const what = n === 1 ? 'A fixed copy of this film needs' : `Fixed copies of these ${n} films need`;
-  if (!sp) return `<div class="small" id="wspace" style="margin-top:10px">${what} about <b class="num">${gb(copy.reduce((t, g) => t + g.bytes, 0))}</b>. How much is free is not known.</div>`;
-  return `<div class="small" id="wspace" style="margin-top:10px">${what} about <b class="num">${gb(sp.need)}</b>, and <b class="num">${gb(sp.free)}</b> is free${sp.floor ? `; ${gb(sp.floor)} must stay free` : ''}.${sp.short ? n === 1 ? ' It does not fit now, so it would not be made.' : sp.fit ? ' They do not all fit at once: a film is made only when it fits.' : ' None of them fits now: a film is made only when it fits.' : ''} Nothing is made yet.</div>`;
-}
-// 4) The first report, read-only: here is what we found, and the space the fixes would need.
-function wizReport(st) {
-  let h = `<h2>Here is what we found</h2>${forecastNote(st.fc)}`;
-  if (!st.rep) return h + `<div class="small">One read of the media server for ${deviceWords()}; nothing is changed. A large library takes a moment.</div>
-    <div class="row" style="margin-top:12px"><button id="wcheck">Check my library</button><span id="wmsg" class="mut small" role="status"></span></div>`;
-  const gs = reportGroups(st.rep);
-  h += verdictBlock(st.rep, []);
-  h += gs.groups.length ? `<ul class="plain small">${foundLines(gs)}</ul><div class="small"><a href="#/report">The whole report, group by group →</a></div>` : `<div class="small">Nothing to fix for ${deviceWords()}.</div>`;
-  h += pathCheckHTML(st.rep, st.roots);
-  return h + wizSpaceHTML(st, gs) + `<div class="row" style="margin-top:12px"><a class="btn" id="wnext" href="#/setup?s=5">Continue →</a></div>`;
-}
-function wireWizReport() {
-  const go = $('#wcheck');
-  if (go) go.onclick = async () => {
-    go.disabled = true; go.textContent = 'Checking…';
-    // Stay on this step: the owner reads the report and the path check, then goes on.
-    try { await newReport(); wizardAt(4); } catch (e) { $('#wmsg').className = 'bad small'; $('#wmsg').textContent = e.message; go.disabled = false; go.textContent = 'Check my library'; }
-  };
-}
-// 5) The originals question, per library (decision 2026-12-07; asked on every first run, 2026-12-22): keep
-// both, or replace with how long the original is kept (at once included). Nothing is preselected and an
-// answer lets nothing run: the next step does.
-function wizOriginals(st) {
-  let h = `<h2>What happens to the original of a fixed film</h2>`;
-  if (!st.libs) return h + `<div class="small bad">The libraries could not be read.</div>`;
-  if (!st.libs.length) return h + `<div class="small">No library folders are set, so there is nothing to ask: this server reports only.</div><div class="row" style="margin-top:12px"><button id="wstop">Open Home</button></div>`;
-  h += `<div class="small" id="wnothing"><b>Your answer allows nothing yet.</b> No film is touched until you allow the test fixes in the next step.</div><div class="mut small">Asked once per library; Settings → Libraries changes it later. A library you do not answer for only reports.</div>`;
-  if (!(st.o || {}).replace_enabled) h += `<div class="card banner small">For now a fix adds a checked copy next to the original, so <b>Keep both</b> is the answer.</div>`;
-  const fx = (S.health || {}).fixes || {};
-  if (!fx.on) h += `<div class="small">${offLine('Fixes', fx.off, FOFF, 'h-fixes')} Your answer is kept for when they are.</div>`;
-  for (const l of st.libs) h += `<div class="card"><h3><code>${esc(l.root)}</code>${libAnswered(l) ? ' <span class="ok small">✓ answered</span>' : ''}</h3>${originalsChoiceHTML(l, (st.o || {}).suggested_keep_days, {first: true})}</div>`;
-  const left = st.libs.filter(l => !libAnswered(l)).length;
-  h += `<div class="row" style="margin-top:12px">${st.done[5] ? `<a class="btn" href="#/setup?s=6">Continue →</a>${left ? `<div class="mut small">${plural(left, 'library', 'libraries')} without an answer only ${left === 1 ? 'reports' : 'report'}.</div>` : ''}` : ''}<button id="wstop" class="ghost">Not now — keep reporting only</button></div>`;
-  return h;
-}
-const libAnswered = l => (l.originals || {}).choice !== 'report_only';
-// Leaves set-up with every library as it is: nothing is allowed, and Home does not send the owner back here.
-function wireWizStop() {
-  const b = $('#wstop'); if (b) b.onclick = () => leaveSetup('report_only');
-}
-// How set-up ended, kept in this browser; the share question then waits on Home, asked once.
-function leaveSetup(how) {
-  store.set(SETUP_KEY, how);
-  if (!store.get(SHAREASK_KEY)) store.set(SHAREASK_KEY, 'due');
-  location.hash = '#/home';
-}
-// After a library is saved: the next one without an answer, else the next step.
-async function wizOriginalSaved() {
-  let left = false;
-  try { left = ((await api('/settings/originals')).libraries || []).some(l => !libAnswered(l)); } catch (e) {}
-  if (left) wizardAt(5); else wizardAt(6);
-}
-// ---- The consent card (decision 2026-12-22-new-user-journey, screen 7) -------------------------
-// One question on one card: may the first test fixes be made. GET /first-fix says which film of each kind,
-// the space, the start, what happens to the originals and how many films wait; POST /first-fix is the yes.
-// The card is the wizard's step 6 and, for a server set up before it, Home's main card.
-async function loadFirstFix() {
-  const d = device();
-  if (!d || S.me.role !== 'owner') return null;
-  try { return await api('/first-fix?device_id=' + encodeURIComponent(d.id)); } catch (e) { return {error: e.message}; }
-}
-// The film picked per kind when it is not the server's own pick, and the last refusal, kept over a redraw.
-let FFPICK = {}, FFMSG = '';
-// Each kind's films to choose from, the server's pick first, and the one picked now. A kind whose fix loses
-// something is never part of the batch (needs_approval): it is only counted, below.
-const ffFilms = ff => (ff.films || []).filter(f => !f.needs_approval).map(f => {
-  const all = [f].concat((f.alternatives || []).filter(a => a.item_id !== f.item_id));
-  return {f, all, pick: all.find(a => a.item_id === FFPICK[f.kind] && a.fits) || all[0]};
-});
-// Kinds whose copy always stays beside the original, whatever the library's choice (fixqueue.KeepBothOnly).
-const FFBESIDE = ['remux_to_mkv', 'add_eac3_track', 'srt_sidecar'];
-function ffFilmHTML({f, all, pick}, i) {
-  const words = a => `${a.title} — ${gb(a.size_bytes)}${a.fits ? '' : ' (does not fit now)'}`;
-  return `<li><div>${esc(cap1(f.kind_label || FIXKIND[f.kind] || f.kind))}</div>` +
-    (all.length > 1 ? `<label class="sr" for="ff${i}">Test film for: ${esc(f.kind_label || f.kind)}</label><select id="ff${i}" data-ffkind="${esc(f.kind)}">${all.map(a => `<option value="${esc(a.item_id)}" ${a === pick ? 'selected' : ''} ${a.fits ? '' : 'disabled'}>${esc(words(a))}</option>`).join('')}</select>`
-      : `<div><span class="tt">${esc(f.title)}</span> <span class="num mut">${gb(f.size_bytes)}</span></div>`) +
-    `<div class="mut small">${f.kind === 'add_eac3_track' ? 'A sound track is added; every original track stays.' : f.loss ? esc(cap1(f.loss)) : /^hdr10plus/.test(f.kind) ? FIXNAME.hdr10plus_to_hdr10[1] : 'Same picture and sound: nothing is lost.'}${FFBESIDE.includes(f.kind) ? ' The copy stays beside the original, which is not replaced or deleted.' : ''}</div></li>`;
-}
-// The space line of each disk; a film changed by hand changes the sum, and the server checks it again.
-function ffSpaceHTML(ff, films) {
-  const moved = films.some(x => x.pick !== x.f), sp = ff.space || [];
-  let h = moved ? `<div>You changed a film. The server checks the space again when you allow it, and allows nothing if it is short.</div>`
-    : `<div>The test ${films.length === 1 ? 'film needs' : 'films need'} about <b class="num">${gb(ff.need_bytes)}</b> while ${films.length === 1 ? 'it is' : 'they are'} made.</div>`;
-  h += sp.map(x => `<div>${(x.roots || []).length ? x.roots.map(r => `<code>${esc(r)}</code>`).join(', ') : `<code>${esc(x.root)}</code> (temporary files)`}: <b class="num">${gb(x.free_bytes)}</b> free${x.floor_bytes ? `; ${gb(x.floor_bytes)} must stay free` : ''}${!moved && x.short_bytes > 0 ? ` — <b class="bad">${gb(x.short_bytes)} short</b>` : ''}</div>`).join('');
-  return h;
-}
-// One library's rule for its originals, in plain words, with when a deletion may happen.
-function ffOriginalHTML(o) {
-  const at = `<code>${esc(o.root)}</code>: `;
-  // A library whose own purge consent starts to act with this yes: only the copies of fixes undone there.
-  const undone = o.delete_waits ? ` After this yes, a copy you undid here is deleted by itself ${o.keep_original_days ? plural(o.keep_original_days, 'day') + ' after the undo' : 'soon after the undo'}, as you agreed for this library.` : '';
-  if (o.choice === 'keep_both') return `<li>${at}the original stays beside the copy${undone ? ' and is not deleted.' + undone : '. Nothing is deleted.'}</li>`;
-  if (!o.answered) return `<li>${at}you have not said yet. <a href="#/settings?a=s-libraries">Settings → Libraries</a>${undone && '.' + undone}</li>`;
-  if (o.choice !== 'replace') return `<li>${at}only reports. No film of it is fixed.${undone}</li>`;
-  const n = o.keep_original_days, how = o.replace_when === 'at_once' ? 'the copy takes the original\'s name at once' : 'the copy takes the original\'s name, for a film still seeding only once seeding ends';
-  return `<li>${at}${how}. ${heldPurgeOn() && !o.auto_purge ? 'The original is then kept hidden until you delete it: you did not agree that this library deletes by itself.' : heldPurgeOn() ? `The original is then kept hidden${n ? ` for ${plural(n, 'day')}` : ''} and deleted by itself, never before the copy has played directly on your device with nobody reporting a problem. A deleted original cannot come back.` : 'The original is then kept hidden; this version does not delete it by itself.'}</li>`;
-}
-// Why "Allow test fixes" is off, as HTML; '' when it can be pressed.
-function ffWhyNot(ff) {
-  if (settingsOff()) return settingsOff();
-  const fx = (S.health || {}).fixes || {};
-  if (!fx.on) return offLine('Fixes', fx.off, FOFF, 'h-fixes');
-  if (ff.can_allow) return '';
-  return (ff.why_not || []).map(w => esc(cap1(w.message || w.code)).replace(/\.?$/, '.')).join(' ') || 'The server gives no reason.';
-}
-// The film files that wait for file analysis: until they are read no fix is known to be safe, so there is no test film.
-const ffUnread = rep => rep ? reportGroups(rep).groups.reduce((t, g) => t + g.analysis, 0) : 0;
-function consentHTML(ff, rep) {
-  const on = !!((S.health || {}).fixes || {}).on, broken = on && (!ff || ff.error);
-  if (!on) ff = {};
-  const stay = `<button id="ffstay" class="outline strong">Stay with the report</button>`;
-  if (broken) return `<h2>Test fixes</h2><div class="small bad">What the test fixes would be could not be read${ff ? ': ' + esc(ff.error) : ''}.</div><div class="row" style="margin-top:12px"><button id="ffagain">Try again</button>${stay}</div>`;
-  const films = ffFilms(ff), why = ffWhyNot(ff), origs = ff.originals || [], own = ff.needs_approval_films || 0, left = on ? ffUnread(rep) : 0, unread = films.length ? 0 : left;
-  let h = `<h2>Allow the first test fixes?</h2>`;
-  if (films.length) h += `<div class="small">One film of each kind is fixed first. You watch it on ${esc((device() || {}).name || 'your device')} and say whether it plays right; the other films wait for that answer.</div>
-    <h3>Test ${films.length === 1 ? 'film' : 'films'}</h3><ul class="plain fflist">${films.map(ffFilmHTML).join('')}</ul>
-    ${left ? `<div class="small" id="ffleft">${plural(left, 'film')} ${left === 1 ? 'is' : 'are'} not read yet. A kind of fix found there later is not part of this yes: you start its test from the report.</div>` : ''}
-    <h3>When</h3><div class="small" id="ffwhen">${!ff.starts_at ? 'When it starts is not known.' : Date.parse(ff.starts_at) > Date.now() + 6e4 ? `Not before ${esc(when(ff.starts_at))}.` : 'It may start right after your yes.'}${ff.starts_why ? ' ' + esc(cap1(ff.starts_why)).replace(/\.?$/, '.') : ''}</div>
-    <h3>Space</h3><div class="small" id="ffspace">${ffSpaceHTML(ff, films)}</div>`;
-  else if (unread) h += `<div class="small">The films that may be fixed must be read first: only the file itself shows whether a fix loses nothing. The smallest film of each kind is read first. Reading changes nothing.</div>
-    <div class="row" style="margin-top:8px"><button id="ffread">Read the films</button></div><div id="ffreadmsg" class="small" role="status"></div><div id="ffreadskip" class="mut small"></div>`;
-  else if (!why) h += `<div class="small">No test film is left to make. Your yes confirms the rule for the originals below.</div>`;
-  if (origs.length) h += `<h3>The original</h3><ul class="plain small">${origs.map(ffOriginalHTML).join('')}</ul>${films.length && origs.some(o => o.choice === 'replace') ? `<div class="small"><b>The original of a test film is not deleted before you answer.</b></div>` : ''}`;
-  if (films.length) h += `<h3>The other films</h3><div class="small">${ff.waiting_films ? `${plural(ff.waiting_films, 'film')} ${ff.waiting_films === 1 ? 'waits' : 'wait'} for your answer.${ff.waves && ff.waiting_films === 1 ? ' It is made once there is room.' : ff.waves ? ' They do not all fit at once: they are made while there is room, and the rest waits until there is.' : ''}` : 'No other film waits for this answer.'}</div>`;
-  if (films.length || own) h += `<div class="small" style="margin-top:8px">${own ? `${plural(own, 'film')} can only be fixed with a loss: ${own === 1 ? 'it is not part of this and asks you on its own' : 'they are not part of this, and each asks you on its own'}.` : 'A fix that loses quality is never part of this: each asks you on its own.'}</div>`;
-  return h + `<div class="row ffbtns" style="margin-top:14px"><button id="ffallow" ${why ? 'disabled aria-describedby="ffwhy"' : ''}>Allow test fixes</button>${stay}</div>
-    ${why ? `<div class="small warn" id="ffwhy"><b>Not possible now:</b> ${why}</div>` : ''}<div id="ffmsg" class="small bad" role="status">${esc(FFMSG)}</div>
-    <div class="mut small" style="margin-top:8px">Staying with the report allows nothing; Home offers the test fixes again. Settings → Fixing takes a yes back.</div>`;
-}
-// While films are being read the card says which one and how many are left, and draws itself anew when a read has
-// given a test film, or when nothing is left to read. It stops with the screen.
-function followReading(rd, again) {
-  const gen = routeGen, seen = {done: -1, was: false}, m = $('#ffreadmsg');
-  let busy = false;
-  const turn = async () => {
-    if (busy || !m.isConnected) return;
-    busy = true;
-    try { if (await readingTurn(seen, rd, m) && gen === routeGen && m.isConnected) again(); } catch (e) {} finally { busy = false; }
-  };
-  clearInterval(timer); turn(); pollEvery(gen, turn, 4000);
-}
-// One look at the reading; true when the card should be drawn anew.
-async function readingTurn(seen, rd, m) {
-  const a = await api('/analyses'), all = a.analyses || [], wk = a.worker || {};
-  const left = all.filter(x => x.state === 'queued' || x.state === 'running').length, done = all.length - left;
-  if (!left) return seen.was; // nothing is being read: the button is the next step
-  seen.was = true; rd.classList.add('hide'); m.className = 'small';
-  m.innerHTML = (wk.running ? `Reading <b>${esc(wk.running.title || wk.running.source_id)}</b>, since ${esc(when(wk.running.since))}.` : wk.waiting ? `Reading waits: ${esc(WAIT[wk.waiting.reason] || wk.waiting.reason)}.` : 'Reading starts.') +
-    ` ${plural(left, 'film')} left. A test film appears here by itself; you may also leave this page.`;
-  const news = seen.done >= 0 && done !== seen.done;
-  seen.done = done;
-  return news && ffFilms(await api('/first-fix?device_id=' + encodeURIComponent(device().id))).length > 0;
-}
-// again() draws the card from fresh data; allowed() and stay() are where the two answers lead.
-function wireConsent(ff, rep, again, allowed, stay) {
-  FFMSG = '';
-  const ag = $('#ffagain'); if (ag) ag.onclick = again;
-  const rd = $('#ffread');
-  if (rd) followReading(rd, again);
-  if (rd) rd.onclick = async () => {
-    rd.disabled = true; const m = $('#ffreadmsg'); m.className = 'mut small'; m.textContent = 'Asking…';
-    try {
-      const q = await api('/analyses', {method: 'POST', json: {report_id: rep.id}});
-      const no = (q.refused || []).length, any = (Number(q.queued) || 0) + (Number(q.already_queued) || 0);
-      $('#ffreadskip').innerHTML = no ? `${plural(no, 'film')} cannot be read here. <a href="#/activity?t=history">Why →</a>` : '';
-      m.textContent = any ? `Queued ${plural(any, 'film')}.` : 'There is no film to read now.';
-      if (any) followReading(rd, again);
-    } catch (e) { m.className = 'bad small'; m.textContent = e.message; rd.disabled = false; }
-  };
-  document.querySelectorAll('select[data-ffkind]').forEach(x => x.onchange = () => {
-    FFPICK[x.dataset.ffkind] = x.value;
-    $('#ffspace').innerHTML = ffSpaceHTML(ff, ffFilms(ff));
-  });
-  const st = $('#ffstay'); if (st) st.onclick = stay;
-  const al = $('#ffallow');
-  if (al && !al.disabled) al.onclick = async () => {
-    al.disabled = true; st.disabled = true; al.textContent = 'Saving…'; // one click, one request
-    try { await api('/first-fix', {method: 'POST', json: {report_id: ff.report_id, device_id: device().id, films: ffFilms(ff).map(x => x.pick.item_id)}}); FFPICK = {}; }
-    // Refused: something changed since the card was drawn. Draw it again with the reason; nothing was saved.
-    catch (e) { FFMSG = 'Nothing was allowed. ' + e.message; FFPICK = {}; again(); return; }
-    allowed();
-  };
-}
-// 6) The consent card as a step.
-const wizConsent = st => (st.first || {}).allowed ? `<h2>Test fixes</h2><div class="small ok">✓ Test fixes are allowed. Settings → Fixing takes this back.</div><div class="row" style="margin-top:12px"><a class="btn" href="#/setup?s=7">Continue →</a></div>` : consentHTML(st.first, st.rep);
-function wireWizConsent(v, st) {
-  wireConsent(st.first, st.rep, () => wizardAt(6), () => { store.set(SETUP_KEY, 'allowed'); wizardAt(7); }, () => leaveSetup('report_only'));
-}
-// 7) Optional, only after "allow": a message when the test film is ready. One channel in its shortest form;
-// everything else about messages stays in Settings. A decision goes to Telegram with or without this page's
-// address, to a webhook only with it, so the webhook form asks for the address.
-let ALERTWAY = 'telegram';
-const alertOn = (ns, chats) => { const w = (ns || {}).webhook || {}, t = (ns || {}).telegram || {}; return w.enabled && w.url_set && ns.external_base_url ? 'your webhook' : t.enabled && (chats || []).length ? 'Telegram' : ''; };
-async function wizAlert(st) {
-  const [n, c] = await Promise.allSettled([api('/settings/notifications'), api('/notifications/telegram/chats')]);
-  const ns = st.ns = n.status === 'fulfilled' ? n.value : null, chats = c.status === 'fulfilled' ? c.value.chats || [] : [];
-  let h = `<div class="banner ok small" role="status"><b>✓ Test fixes are allowed.</b> Home shows when they run and asks you once a film is ready.</div><h2>Tell me when it is ready</h2>`;
-  const home = (text, cls = '') => `<button id="walertskip" ${cls}>${text}</button>`;
-  if (!ns) return h + `<div class="small bad">The notification settings could not be read. Settings → Connections sets them later.</div><div class="row" style="margin-top:12px">${home('Open Home')}</div>`;
-  const on = alertOn(ns, chats);
-  if (on) return h + `<div class="small ok">✓ You get a message by ${on}.</div><div class="row" style="margin-top:12px">${home('Open Home')}</div>`;
-  const t = ns.telegram || {}, w = ns.webhook || {}, tg = ALERTWAY === 'telegram';
-  h += `<div class="small">The films are made while nobody watches, often at night. A message saves you looking here.</div>
-    <fieldset class="small"><legend class="sr">How</legend><label class="nw inl"><input type="radio" name="wal" value="telegram" ${tg ? 'checked' : ''}> Telegram</label> <label class="nw inl"><input type="radio" name="wal" value="webhook" ${tg ? '' : 'checked'}> Webhook (Discord, ntfy, Gotify…)</label></fieldset>`;
-  if (tg) h += t.enabled && t.token_set
-    ? `<div class="small" style="margin-top:8px">The bot is saved. Make a code, open the link and press Start: the messages then go to that chat.</div><div class="row" style="margin-top:12px"><button id="walcode">Make a pairing code</button></div><div id="walmsg" class="small" role="status"></div>`
-    : `${secretInput('waltok', 'Bot token from @BotFather', t.token_set)}<div class="row" style="margin-top:12px"><button id="walsave">Save the bot</button></div><div id="walmsg" class="small" role="status"></div>`;
-  else h += `<label for="walshape">Receiver</label><select id="walshape">${(ns.shapes || []).map(x => `<option value="${esc(x)}" ${x === w.shape ? 'selected' : ''}>${esc(SHAPE[x] || x)}</option>`).join('')}</select>
-    ${secretInput('walurl', 'Address', w.url_set)}
-    <div data-walshape="ntfy">${secretInput('walntfy', 'ntfy topic', w.ntfy_topic_set)}</div><div data-walshape="gotify">${secretInput('walgtok', 'Gotify application token', w.gotify_token_set)}</div>
-    ${fieldLabel('walbase', 'Address of this page', undefined, 'Needed for a webhook: the message links to the film\'s question here.')}<input id="walbase" autocomplete="off" placeholder="https://dpd.example.org" value="${esc(ns.external_base_url || (/^(localhost|127\.|\[)/.test(location.hostname) ? '' : location.origin))}">
-    <div class="row" style="margin-top:12px"><button id="walsave">Save and send a test</button></div><div id="walmsg" class="small" role="status"></div>`;
-  return h + `<div class="row" style="margin-top:12px">${home('Skip — open Home', 'class="ghost"')}</div><div class="mut small" style="margin-top:8px">Settings → Connections has this and more, at any time.</div>`;
-}
-function wireWizAlert(v, st) {
-  const skip = $('#walertskip'); if (skip) skip.onclick = () => leaveSetup('allowed');
-  document.querySelectorAll('input[name="wal"]').forEach(r => r.onchange = () => { ALERTWAY = r.value; wizardAt(7); });
-  const msg = (c, t) => { const m = $('#walmsg'); m.className = c; m.textContent = t; }, sh = $('#walshape');
-  const rows = () => document.querySelectorAll('[data-walshape]').forEach(d => d.classList.toggle('hide', d.dataset.walshape !== sh.value));
-  if (sh) { sh.onchange = rows; rows(); }
-  const save = $('#walsave');
-  if (save) save.onclick = async () => {
-    // The two messages this step is about are switched on; every other setting stays as it is saved.
-    const json = {events: [...new Set([...(st.ns.events || []), 'job_done', 'job_failed'])]};
-    if (sh) {
-      if (!$('#walbase').value.trim()) { msg('bad small', 'Type the address of this page: without it a webhook is not told when a film is ready.'); return; }
-      Object.assign(json, {external_base_url: $('#walbase').value, webhook: {enabled: true, shape: sh.value, url: $('#walurl').value, ntfy_topic: $('#walntfy').value, gotify_token: $('#walgtok').value}});
-    } else json.telegram = {enabled: true, token: $('#waltok').value};
-    save.disabled = true; msg('mut small', 'Saving…');
-    try { await api('/settings/notifications', {method: 'PUT', json}); }
-    catch (e) { msg('bad small', 'Not saved. ' + e.message); save.disabled = false; return; }
-    if (sh) {
-      try { await api('/notifications/test', {method: 'POST', json: {channel: 'webhook'}}); }
-      catch (e) { msg('bad small', 'Saved, but the test message did not arrive: ' + e.message); save.disabled = false; return; }
-    }
-    wizardAt(7);
-  };
-  const code = $('#walcode');
-  if (code) code.onclick = async () => {
-    code.disabled = true; msg('mut small', 'Asking Telegram…');
-    try {
-      const c = await api('/notifications/telegram/pairing-code', {method: 'POST'});
-      $('#walmsg').className = 'small';
-      $('#walmsg').innerHTML = `Code <code>${esc(c.code)}</code>, valid until ${esc(when(c.expires_at))}. ${c.link ? `<a href="${esc(c.link)}" target="_blank" rel="noopener">Open @${esc(c.bot_username)} in Telegram</a> and press Start.` : 'Send <code>/start ' + esc(c.code) + '</code> to the bot.'} <button id="walpaired" class="ghost small" type="button">I pressed Start</button>`;
-      $('#walpaired').onclick = () => wizardAt(7);
-    } catch (e) { msg('bad small', e.message); }
-    code.disabled = false;
-  };
-}
-const WIZARD = [wizSignIn, wizServer, wizDevice, wizForecast, wizReport, wizOriginals, wizConsent, wizAlert];
-const WIRE = {
-  1: v => wireServer(() => screens.setup(v), r => { WIZCONN = r.connected_to || ''; wizardAt(1); }),
-  2: wireWizDevice,
-  3: wireWizForecast,
-  4: wireWizReport,
-  5: v => { wireOriginalsChoice(v, wizOriginalSaved); wireWizStop(); },
-  6: wireWizConsent,
-  7: wireWizAlert,
-};
-
 // ---- Library ----------------------------------------------------------------------
 // Library (was Files; design product-surface-v1 §2): every file of a device's latest report, filtered
 // by device, verdict, fix type and seeding hold, searched by title or path, LIBPAGE to a page. The
@@ -1823,14 +1421,14 @@ function renderFiles(rep, d) {
   const L = LIB, sm = rep.summary, bv = sm.by_verdict || {}, by = sm.bytes_by_verdict || {};
   const pick = S.me.role !== 'read'; // a read token sees the list, but picks nothing for the batch bar
   let h = libDeviceRow(d) + `<div class="row" style="justify-content:space-between;margin:10px 0"><span class="mut small">Checked ${when(rep.created_at)} · ${sm.files} files</span><button id="go" class="ghost">Check again</button></div>`;
-  h += connNotes(rep) + `<div class="tiles" id="ftiles"></div>`;
+  h += hdr10PlusNote() + connNotes(rep) + `<div class="tiles" id="ftiles"></div>`;
   h += `<div class="card strip" id="strip"><div id="anstate">Checking file analysis…</div><div id="anmsg" class="mut small"></div><div id="fxstate">Checking fixes…</div><div id="fxmsg" class="mut small"></div>
-    ${rep.profile.verified ? '' : `<div class="mut small">This device profile was tested on one device, so for yours the list is a forecast. What your device actually did overrides it — see <a href="#/devices">Devices</a>.</div>`}</div>`;
+    ${rep.profile.verified ? '' : `<div class="mut small">A forecast: what your device really plays overrides it.</div>`}</div>`;
   const seed = seedingOf(), noSeed = seedingHidden(), off = seed || noSeed ? '' : seedingOff();
   h += `<div class="row" style="margin:12px 0"><input id="fq" type="search" aria-label="Search title or path" placeholder="Search title or path" style="flex:1;min-width:180px" value="${esc(L.q)}">
     <select id="fv" aria-label="Verdict"><option value="attention">Needs attention</option><option value="all">Every file</option>${Object.keys(VERDICT).map(k => `<option value="${k}">${VERDICT[k][1]}</option>`).join('')}</select>
-    <select id="fr" aria-label="Fix type"><option value="">Any fix type</option>${Object.keys(REMEDY).map(k => `<option value="${k}">${REMEDY[k][1]}</option>`).join('')}</select>
-    ${noSeed ? '' : `<select id="fh" aria-label="Seeding hold" ${off ? `disabled title="${esc(off)}" aria-describedby="fhwhy"` : ''}><option value="">Seeding: any</option><option value="seeding">Original held while seeding</option><option value="free">Not held</option></select>`}</div>
+    </div><details class="more" ${L.r || L.h ? 'open' : ''}><summary>More filters</summary><div class="row"><select id="fr" aria-label="Fix type"><option value="">Any fix type</option>${Object.keys(REMEDY).map(k => `<option value="${k}">${REMEDY[k][1]}</option>`).join('')}</select>
+    ${noSeed ? '' : `<select id="fh" aria-label="Seeding hold" ${off ? `disabled title="${esc(off)}" aria-describedby="fhwhy"` : ''}><option value="">Seeding: any</option><option value="seeding">Original held while seeding</option><option value="free">Not held</option></select>`}</div></details>
     ${off ? `<div id="fhwhy" class="mut small">Seeding filter: ${esc(off)}</div>` : ''}`;
   h += `<div id="batch"></div><div class="card" id="flist"></div>`;
   $('#fbody').outerHTML = `<div id="fbody">${h}</div>`;
@@ -1908,7 +1506,7 @@ function renderFiles(rep, d) {
     if (n) b += `<div class="row"><b>${plural(n, 'file')} picked</b><button id="bAn" class="ghost" ${anOff ? `disabled title="${esc(anOff)}"` : ''}>Analyse</button>
       <button id="bPlan" ${plOff ? `disabled title="${esc(plOff)}"` : ''}>Make a plan for these ${n}</button><button id="bClr" class="link">Clear</button></div>
       ${anOff || plOff ? `<div class="mut small">${esc([anOff, plOff].filter(Boolean).join(' '))}${plOff === NODEVICE ? ' <a href="#/devices">Devices →</a>' : ''}</div>` : ''}
-      <div class="mut small">The plan tries one film of each kind of fix first, unless your device already confirmed that kind; nothing lossy runs without your yes. ${origNever()}</div>`;
+      <div class="mut small">One film of each kind is tried first. Nothing lossy runs without your yes. ${origNever()}</div>`;
     if (L.msg) b += `<div class="${L.msg[0]}" role="status">${L.msg[1]}</div>`;
     el.innerHTML = `<div class="card banner">${b}</div>`;
     const ids = () => [...L.sel];
@@ -1929,7 +1527,7 @@ function renderFiles(rep, d) {
       try {
         const p = await proposePlan(d0, ids());
         L.sel.clear(); L.msg = null; openPlan(p); // the plan says what it left out, and why
-      } catch (e) { say('bad small', esc(e.message) + (e.code === 'consent_required' ? ' <a href="#/settings?a=s-fixing">Settings → Fixing</a>' : '')); }
+      } catch (e) { say('bad small', esc(e.message) + (e.code === 'consent_required' ? ' <a href="#/settings?a=s-fixing">Settings → Schedule & storage</a>' : '')); }
     };
   };
   $('#fq').oninput = () => { L.q = $('#fq').value; again(true); };
@@ -2075,8 +1673,8 @@ function analysisPanel(rep) {
   const finished = st.filter(s => s === 'done' || s === 'failed' || s === 'refused').length, inflight = st.filter(s => s === 'queued' || s === 'running').length;
   const left = st.filter(s => s !== 'done' && s !== 'queued' && s !== 'running').length, busy = (a.counts.queued || 0) + (a.counts.running || 0) > 0;
   let h = '<div class="srow"><b>File analysis</b>';
-  if (!n) h += '<span class="mut">No file here waits for it.</span>';
-  else if (!wk.on) h += `<span class="mut">${plural(n, 'file')} could be analysed.</span> ${offLine('File analysis', wk.off_reasons, AOFF, 'h-analysis')}`;
+  if (!n) { el.innerHTML = ''; return; }
+  if (!wk.on) h += `<span class="mut">${plural(n, 'file')} could be analysed.</span> ${offLine('File analysis', wk.off_reasons, AOFF, 'h-analysis')}`;
   else {
     if (inflight || finished) {
       let p = finished + ' of ' + n + ' done';
@@ -2168,7 +1766,7 @@ function fixPanel(rep) {
     try { openPlan(await proposePlan(d, freshIDs)); }
     catch (e) {
       go.disabled = false; msg.className = 'bad small';
-      msg.innerHTML = esc(e.message) + (e.code === 'consent_required' || e.code === 'fixes_off' ? ' <a href="#/settings?a=s-fixing">Settings → Fixing</a>' : '');
+      msg.innerHTML = esc(e.message) + (e.code === 'consent_required' || e.code === 'fixes_off' ? ' <a href="#/settings?a=s-fixing">Settings → Schedule & storage</a>' : '');
     }
   };
 }
@@ -2176,7 +1774,7 @@ function fixPanel(rep) {
 // ---- Activity ---------------------------------------------------------------------
 // The state language of an Activity row: [rail class, word]; the class brings the static glyph.
 const STATE = {queued: ['wait', 'Waiting'], running: ['run', 'Running'], done: ['done', 'Done'], failed: ['fail', 'Failed'], refused: ['skip', 'Skipped'], undone: ['skip', 'Undone'], cancelled: ['skip', 'Cancelled']};
-const counts = c => `<div class="row small mut" style="margin-top:8px"><span>Queued ${c.queued || 0}</span><span>Running ${c.running || 0}</span><span>Done ${c.done || 0}</span><span>Failed ${c.failed || 0}</span><span>Skipped ${c.refused || 0}</span>${c.undone ? `<span>Undone ${c.undone}</span>` : ''}${c.cancelled ? `<span>Cancelled ${c.cancelled}</span>` : ''}</div>`;
+const counts = c => { const n = [['queued', 'waiting'], ['running', 'running'], ['done', 'done'], ['failed', 'failed'], ['refused', 'skipped'], ['undone', 'undone'], ['cancelled', 'cancelled']].filter(([k]) => c[k]).map(([k, w]) => `${c[k]} ${w}`); return n.length ? `<div class="small mut">${n.join(' · ')}</div>` : ''; };
 // One Activity row: rail + glyph + word, the file, how long it took and when it ended, then the details.
 // s[1] and file are markup the caller built with esc().
 const workRow = (s, file, body, x) => `<div class="st ${s[0]} wrow"><div class="wh"><span class="sw">${s[1]}</span><span class="tt">${file}</span>` +
@@ -2197,6 +1795,11 @@ const focusKey = () => {
   if (!a || !w || !w.contains(a)) return '';
   return a.id ? '#' + CSS.escape(a.id) : [...a.attributes].filter(t => t.name.startsWith('data-')).map(t => `[${t.name}="${CSS.escape(t.value)}"]`).join('');
 };
+// A folded part of a page: its name, then what it holds. key names it across a redraw (openFolds).
+const fold = (key, name, body, open) => `<details class="group" ${key.startsWith('h-') ? 'id' : 'data-fold'}="${esc(key)}" ${open ? 'open' : ''}><summary>${name}</summary><div class="gbody">${body}</div></details>`;
+const tuck = (key, body, name = 'Details') => body ? `<details class="more" data-fold="${esc(key)}"><summary>${name}</summary>${body}</details>` : '';
+const openFolds = root => new Set([...root.querySelectorAll('details[data-fold][open]')].map(e => e.dataset.fold));
+const reopenFolds = (root, was) => root.querySelectorAll('details[data-fold]').forEach(e => { if (was.has(e.dataset.fold)) e.open = true; });
 // The 10-second poll redraws the Activity body only when the server's answer changed, so a row
 // changes only on a server answer; a button press always redraws. The keyboard stays where it
 // was, and the messages under the buttons stay while the screen is open.
@@ -2207,21 +1810,21 @@ let WORKHTML = '';
 // regression mark, Undo this fix, Delete original; the retention purge is in Settings → Cleanup) and
 // Journal (who did what through the API, and every change to a library folder). A link to one fix
 // (a=fx-<id>) opens History.
-const ENDEDLINK = `<div class="small" style="margin-top:8px"><a href="#/activity?t=history">What already ended — fixes, file analyses, checks — is under History →</a></div>`;
+const ENDEDLINK = `<div class="small" style="margin-top:8px"><a href="#/activity?t=history">What already ended →</a></div>`;
 const ATABS = [['queue', 'Queue'], ['plans', 'Plans'], ['history', 'History'], ['journal', 'Journal']];
 const activityTab = q => ATABS.some(t => t[0] === q.get('t')) ? q.get('t') : (q.get('a') || '').startsWith('fx-') ? 'history' : 'queue';
 const ACTIVITY = {
   // Queue lists only what waits or runs; an old #/work link (a finished job's notice) lands here, so the
   // way to what ended is said.
-  queue: async () => { const [top, fx] = await fixesHTML('queue'); return top + await analysesHTML('queue') + fx + ENDEDLINK; },
+  queue: async () => { const [top, fx] = await fixesHTML('queue'); return top + fx + await analysesHTML('queue') + ENDEDLINK; },
   plans: async () => (await fixesHTML('plans'))[1],
-  history: async () => { const [, fx] = await fixesHTML('history'); return fx + await analysesHTML('history') + originalsHTML(); },
+  history: async () => { const [, fx] = await fixesHTML('history'); return fx + originalsHTML() + await analysesHTML('history'); },
   journal: () => journalHTML(),
 };
 screens.activity = async v => {
   WORKHTML = ''; const gen = routeGen;
   const tab = activityTab(new URLSearchParams(location.hash.split('?')[1] || ''));
-  v.innerHTML = `<h1>Activity</h1><p class="sub">What the service is doing, what waits and why, and what it did. It works only while nothing plays on the media server.</p>
+  v.innerHTML = `<h1>Activity</h1>
     <nav class="subnav" aria-label="Activity">${ATABS.map(t => `<a href="#/activity?t=${t[0]}"${t[0] === tab ? ' class="on" aria-current="page"' : ''}>${t[1]}</a>`).join('')}</nav><div id="wbody" class="mut card">Loading…</div>`;
   const draw = async poll => {
     let h; try { h = await ACTIVITY[tab](); } catch (e) { if (gen === routeGen) { WORKHTML = ''; $('#wbody').outerHTML = `<div id="wbody">${noServer(e)}</div>`; } return; }
@@ -2229,8 +1832,10 @@ screens.activity = async v => {
     if (gen !== routeGen) return;
     if (poll === true && h === WORKHTML) return;
     const k = focusKey(), msgs = ['#anmsg', '#fxmsg', '#plmsg'].map(id => $(id) && [id, $(id).className, $(id).innerHTML]).filter(Boolean);
+    const was = openFolds($('#wbody'));
     WORKHTML = h;
     $('#wbody').outerHTML = `<div id="wbody">${h}</div>`;
+    reopenFolds($('#wbody'), was);
     // The messages are the page's own escaped text from the last button press.
     for (const [id, cls, html] of msgs) if ($(id) && html) { $(id).className = cls; $(id).innerHTML = html; }
     wireAnalysisButtons({}, draw);
@@ -2246,7 +1851,9 @@ screens.activity = async v => {
 async function analysesHTML(tab) {
   let a; try { a = await api('/analyses'); } catch (e) { return `<h2>File analysis</h2><div class="card ${e.status === 503 ? 'mut' : 'bad'}">${esc(e.message)}</div>`; }
   const wk = a.worker, c = a.counts || {}, live = x => x.state === 'queued' || x.state === 'running';
-  let h = '<h2>File analysis</h2>';
+  let h = tab === 'queue' ? '<h2>File analysis</h2>' : '';
+  // Idle and on: nothing to say.
+  if (tab === 'queue' && wk.on && !c.queued && !c.running) return '';
   if (tab === 'queue') {
     let now;
     if (!wk.on) now = offLine('File analysis', wk.off_reasons, AOFF, 'h-analysis');
@@ -2257,8 +1864,9 @@ async function analysesHTML(tab) {
       ${wk.on && (c.queued || 0) + (c.running || 0) ? '<div class="row" style="margin-top:10px"><button id="anStop" class="ghost">Stop and empty the queue</button></div>' : ''}<div id="anmsg" class="mut small"></div></div>`;
   }
   const rows = (a.analyses || []).filter(x => live(x) === (tab === 'queue')).sort((x, y) => Date.parse(y.finished_at || y.queued_at || 0) - Date.parse(x.finished_at || x.queued_at || 0));
+  if (!rows.length) return h;
   h += `<div class="card wlist">`;
-  if (!rows.length) h += tab === 'queue' ? '<span class="mut">No file waits for analysis. Files that need it are offered on the Library screen.</span>' : '<span class="mut">Nothing analysed yet.</span>';
+  if (!rows.length) h += '';
   else {
     for (const x of rows) {
       const s = STATE[x.state] || ['', esc(x.state)];
@@ -2272,9 +1880,10 @@ async function analysesHTML(tab) {
         (x.state === 'queued' ? waitLine(waitsFor(wk, WAIT, 'the file being read now')) : '') + `<div class="${x.state === 'failed' ? 'bad' : 'mut'} small">${esc(plain(x.reason || x.error || ''))}</div>`, x);
     }
   }
-  return h + `</div>`;
+  h += `</div>`;
+  return tab === 'history' ? fold('analyses', 'File analysis', h) : h;
 }
-// Tonight's budget on Queue: what the fixes started tonight against the nightly limit (Settings → Fixing).
+// Tonight's budget on Queue: what the fixes started tonight against the nightly limit (Settings → Schedule & storage).
 function budgetHTML(wk) {
   if (!wk.on) return '';
   const lim = (((S.work || {}).settings) || {}).nightly_rewrite_limit_bytes || 0, used = wk.tonight_bytes || 0;
@@ -2453,13 +2062,13 @@ async function fixesHTML(tab) {
     h += `<div class="st need canary"><span class="sw">Needs you</span><h3>Check ${isSrt(x) ? 'the new subtitles' : 'this copy'} on your device: ${esc(x.title || x.source_id)}</h3><div class="path">${esc(where)}</div>${regressionHTML(x.regression, undoable(x))}${x.regression ? undoHTML(x) : ''}`;
     // The test's question opens when the media server lists the copy; its answers live on its page.
     // Either way the rest of its kind may go without waiting (user-flow-v1 condition 7).
-    if (cd) h += `<p class="small">${esc(cd.note)}</p>${cd.seen && cd.seen.words ? `<div class="small">What the server saw: ${esc(cd.seen.words)}</div>` : ''}
+    if (cd) h += `${tuck('cn-' + x.id, `<p class="small">${esc(cd.note)}</p>${cd.seen && cd.seen.words ? `<div class="small">What the server saw: ${esc(cd.seen.words)}</div>` : ''}`, 'How to test it')}
       <div class="row"><a href="${decisionHref(cd.id)}"><b>Answer the test →</b></a></div>${forward}</div>`;
     else if (ds) h += `<p class="small">${esc(listWaitWords(isSrt(x)))} Its question opens then; a notice says so.${origSafe(x)}</p>${forward}</div>`;
-    else if (isSrt(x)) h += `<p class="small">After the media server's next library scan, open the film itself on your device and turn on the new external SRT subtitles. If they show and the video is not converted, confirm it, and the rest of its plan runs during your fix hours (Settings → Fixing). If not, stop: only this plan stops, its queued fixes are cancelled, no other plan is touched, and you are offered to undo this fix. The film was never touched.</p>
+    else if (isSrt(x)) h += `<p class="small">After the media server's next library scan, open the film itself on your device and turn on the new external SRT subtitles. If they show and the video is not converted, confirm it, and the rest of its plan runs during your fix hours (Settings → Schedule & storage). If not, stop: only this plan stops, its queued fixes are cancelled, no other plan is touched, and you are offered to undo this fix. The film was never touched.</p>
       <div class="row pair"><button class="outline strong" data-confirm="${esc(x.id)}">The subtitles showed — continue</button><button class="outline strong" data-reject="${esc(x.id)}">Something was wrong — stop and offer undo</button></div></div>`;
     // A server that keeps no decisions: two equal outlined answers, neither filled, so a sleepy tap must not lean toward "continue".
-    else h += `<p class="small">After the media server's next library scan, play the new version on your device. If it plays directly (no transcoding), confirm it, and the rest of its plan runs during your fix hours (Settings → Fixing). If not, stop: only this plan stops, its queued fixes are cancelled, no other plan is touched, and you are offered to undo this copy.${origSafe(x)}</p>
+    else h += `<p class="small">After the media server's next library scan, play the new version on your device. If it plays directly (no transcoding), confirm it, and the rest of its plan runs during your fix hours (Settings → Schedule & storage). If not, stop: only this plan stops, its queued fixes are cancelled, no other plan is touched, and you are offered to undo this copy.${origSafe(x)}</p>
       <div class="row pair"><button class="outline strong" data-confirm="${esc(x.id)}">It played directly — continue</button><button class="outline strong" data-reject="${esc(x.id)}">It did not play directly — stop and offer undo</button></div></div>`;
   }
   // A canary that did not play: its plan stopped; the copy stays until it is undone or kept.
@@ -2479,14 +2088,14 @@ async function fixesHTML(tab) {
   if (tab === 'history') {
     const ended = rows.filter(x => !LIVEJOB[x.state]);
     h += `<h2>Fixes</h2><div class="card wlist">` + (ended.length ? ended.map(x => fixRow(x, rows, wk)).join('')
-      : '<span class="mut">No fix has ended yet. Files with a fix are offered on the Library screen.</span>') + `</div>`;
+      : '<span class="mut">No fix has ended yet.</span>') + `</div>`;
     return ['', h];
   }
   h += `<h2>Fixes</h2><div class="card"><div>${now}</div>${wk.on ? remediesOffLine(wk.remedies_off) : ''}${poolPendingLine(wk)}${counts(c)}${budgetHTML(wk)}
     ${wk.on && (c.queued || 0) + (c.running || 0) ? '<div class="row" style="margin-top:10px"><button id="fxStop" class="ghost">Stop fixes and empty the queue</button></div>' : ''}<div id="fxmsg" class="mut small"></div></div>`;
   const live = rows.filter(x => LIVEJOB[x.state]);
   h += `<div class="card wlist">` + (live.length ? live.map(x => fixRow(x, rows, wk)).join('')
-    : `<span class="mut">Nothing queued. Files with a lossless fix are offered on the Library screen; what ended is under <a href="#/activity?t=history">History</a>.</span>`) + `</div>`;
+    : `<span class="mut">Nothing waits.</span>`) + `</div>`;
   // The plans in progress, each with its own stop ("Cancel this plan"); every plan is under Plans.
   if (Array.isArray(pl)) { const open = pl.filter(planOpen); h += `<h2>Plans in progress</h2><div class="card wlist">${open.length ? open.map(planRow).join('') : '<span class="mut small">No plan is in progress.</span>'}</div><div id="plmsg" class="mut small"></div>`; }
   else h += plansHTML(pl);
@@ -2498,6 +2107,8 @@ let FIXROWS = [], PLANS = [];
 // by "fix the rest untested" says so in its own words).
 const CANARYBY = {owner: 'you said it played right', playback: 'the server saw it play directly on your device'};
 // One fix on Activity (Queue or History): its state, file, fix and size, then what became of it.
+// A line that warns stays in sight; one that only informs goes under Details.
+const warns = h => /class="[^"]*\b(warn|bad)\b/.test(h), loud = h => warns(h) ? h : '', hush = h => warns(h) ? '' : h;
 function fixRow(x, rows, wk) {
   const waits = x.state === 'done' && x.canary_state === 'waiting', nogo = x.state === 'done' && x.canary_state === 'failed';
   const s = waits ? ['need', 'Needs your check'] : nogo ? ['fail', isSrt(x) ? 'Not right' : 'Did not play'] : x.state === 'undone' && isSrt(x) ? ['skip', 'Removed'] : (STATE[x.state] || ['', esc(x.state)]), checks = ((x.result || {}).report || {}).checks || [];
@@ -2511,8 +2122,8 @@ function fixRow(x, rows, wk) {
   const readyWords = isSrt(x) ? 'Subtitles ready; play the film with them on your device' : 'Copy ready; play it on your device';
   // A failed test of subtitles holds only its kind: the row says that test's result, nothing of the plan.
   const nogoWords = isSrt(x) ? 'Subtitles added, but they were not right on your device' : 'Copy added, but it did not play directly on your device; its plan stopped';
-  if (x.state === 'done') res = (waits ? readyWords : nogo ? `<span class="warn">${nogoWords}</span>` : doneWords(x)) + stoppedHTML(x) +
-    (checks.length ? `<div class="mut small">${checks.filter(k => k.ok).length} of ${checks.length} checks passed</div>` : '') + seen + scanHTML(x) + regressionHTML(x.regression, undoable(x)) + laterHTML(x) + arrRescanHTML(x) + undoHTML(x) + origHTML(x) + origClosed(x) + problemHTML(x);
+  if (x.state === 'done') res = (waits ? readyWords : nogo ? `<span class="warn">${nogoWords}</span>` : doneWords(x)) + stoppedHTML(x) + regressionHTML(x.regression, undoable(x)) + laterHTML(x) + loud(scanHTML(x)) + loud(arrRescanHTML(x)) +
+    tuck('fx-' + x.id, (checks.length ? `<div class="mut small">${checks.filter(k => k.ok).length} of ${checks.length} checks passed</div>` : '') + seen + hush(scanHTML(x)) + hush(arrRescanHTML(x)) + stagesHTML(x)) + undoHTML(x) + origHTML(x) + origClosed(x) + problemHTML(x);
   else if (x.state === 'undone') res = ((UNDO[x.id] || {}).step === 'done' ? undoHTML(x)
     : `${isSrt(x) ? 'Subtitles removed' : 'Copy undone'} ${esc(when(x.undone_at))}: hidden from the library. ${esc(undoOrig(x, true))}` +
       (x.purge_at ? `<div class="mut small">A retention purge you start may delete it from ${esc(when(x.purge_at))}.</div>` : '')) +
@@ -2521,7 +2132,7 @@ function fixRow(x, rows, wk) {
     ((x.arr_rescan || {}).event === 'undo' ? arrRescanHTML(x) : '');
   res += leftPartialsHTML(x);
   const fn = FIXNAME[x.remedy] || [x.remedy || '', ''];
-  return workRow(s, `<span id="fx-${esc(x.id)}"></span>` + esc(x.title || x.source_id), `<div class="mut small">${fn[0] ? `<span title="${esc(fn[1])}">${esc(fn[0])}</span>` : ''}${fn[0] && x.size ? ' · ' : ''}${x.size ? `<span class="mono">${gb(x.size)}</span>` : ''}</div>${stagesHTML(x)}<div>${res}</div>`, x);
+  return workRow(s, `<span id="fx-${esc(x.id)}"></span>` + esc(x.title || x.source_id), `<div class="mut small">${fn[0] ? `<span title="${esc(fn[1])}">${esc(fn[0])}</span>` : ''}${fn[0] && x.size ? ' · ' : ''}${x.size ? `<span class="mono">${gb(x.size)}</span>` : ''}</div>${x.state === 'done' ? '' : stagesHTML(x)}<div>${res}</div>`, x);
 }
 // Unfinished partials of attempts that could not be removed when the attempt ended or at a start
 // (left_partials): each stays on disk, named with why, for a person.
@@ -2800,10 +2411,11 @@ async function answerDecision(d, r, p, extra) {
     if (d.kind === 'canary' && next && !kept) {
       // The undo and what-may-help cards name this test copy; the release of the rest is the plan's
       // one card for the kind, which an earlier test of the kind may have opened already.
-      const g = ((await openDecisions()) || []).find(x => next.includes(x.kind) &&
+      const open = await openDecisions(), g = (open || []).find(x => next.includes(x.kind) &&
         (x.kind === 'release' && !legacy ? x.plan_id === d.plan_id && x.recipe === recipe : x.fix_id === d.fix_id));
       if (g) { m.link = decisionHref(g.id); m.next = nextWord(g); }
       else if (r === 'played_right' && !legacy && !heldOf(p, recipe).length) m.text = 'Confirmed: your device remembers that this kind of fix plays right there. No other film of this kind waits in this plan.';
+      else if (r === 'played_right' && !legacy && open) m.text = 'Confirmed: your device remembers that this kind of fix plays right there. The other films of this kind follow by themselves in your fix hours.';
     }
     // A release says what it did, from the plan as it is now: only films queued or further count as
     // going; the others changed since file analysis, were refused, or wait for their own lossy yes.
@@ -2905,18 +2517,6 @@ function decisionDetail(d, p) {
   if (d.answered && d.answer_words && !d.unconfirmed_words) h += `<div class="small" style="margin-top:6px">Your answer: ${esc(d.answer_words)}${d.answered_at ? ' · ' + esc(when(d.answered_at)) : ''}</div>`;
   return h;
 }
-// The same on a Home card, in a line or two.
-function cardDetail(d) {
-  if (d.kind === 'canary') return d.unconfirmed_words ? `<div class="warn small">${esc(d.unconfirmed_words)}</div>` : d.seen && d.seen.words ? `<div class="small">Seen: ${esc(d.seen.words)}</div>` : '';
-  if (d.kind === 'release' && d.remainder) return `<div class="small">${remainderLine(d.remainder)}</div>`;
-  if (d.kind === 'wrong' && d.symptom_words) return `<div class="small">What was wrong: ${esc(d.symptom_words)}</div>${(d.advice || []).length ? `<div class="mut small">Try first: ${esc(d.advice[0])}</div>` : ''}`;
-  return '';
-}
-// How long a decision has waited, in words.
-function waited(t) {
-  const m = Math.max(1, Math.round((Date.now() - Date.parse(t)) / 60000));
-  return m < 60 ? plural(m, 'minute') : m < 48 * 60 ? plural(Math.round(m / 60), 'hour') : plural(Math.round(m / 1440), 'day');
-}
 // A plan in one line: its files, how many are lossy or get an added audio track, their size.
 function planSize(p) {
   const items = p.items || [], lossy = items.filter(i => i.action_class === 'lossy').length, adds = items.filter(i => i.action_class === 'additive').length;
@@ -2954,16 +2554,6 @@ function cardAnswers(d, p, fx) {
   if (d.kind === 'release') return (d.resolutions || []).filter(r => r !== 'later');
   if (d.kind === 'regression' && !offered(d, p, 'undo', fx)) return (d.resolutions || []).filter(r => r === 'dismiss');
   return (d.resolutions || []).filter(r => d.kind === 'canary' || d.kind === 'wrong' || r === primary);
-}
-function inboxCard(d, p, fx) {
-  const what = fx ? `<span class="tt">${esc(fx.title || fx.source_id)}</span>` : p ? planSize(p) : '';
-  const about = [p ? 'For ' + devName(p.device_id) : d.device_id ? 'For ' + devName(d.device_id) : '', what].filter(Boolean).join(' · ');
-  return `<div class="st need wrow icard" data-did="${esc(d.id)}"><div class="wh"><span class="sw">Needs you</span><a class="tt" href="${decisionHref(d.id)}">${esc(dkind(d))}</a><span class="wm">waits ${esc(waited(d.created_at))}</span></div>
-    ${about ? `<div class="small">${about}</div>` : ''}${cardQ(d, fx) ? `<div class="small">${esc(cardQ(d, fx))}</div>` : ''}${d.note ?`<div class="mut small">${esc(d.note)}</div>` : ''}${cardDetail(d)}
-    ${(d.kind === 'plan' || d.kind === 'lossy') && !p
-      // An approval binds to the plan as read: without the plan loaded there is nothing to bind it to.
-      ? `<div class="mut small" style="margin-top:8px">Its plan could not be read just now; open it to answer.</div>`
-      : decisionButtons(d, cardAnswers(d, p, fx), p, fx)}<div class="small" style="margin-top:6px"><a href="${decisionHref(d.id)}">See it in full →</a></div></div>`;
 }
 // What a test copy (srt: new subtitles) whose question has not opened waits for, and what helps: the media
 // server's library scan, in the words of the server this service reads.
@@ -3017,26 +2607,32 @@ function wireUntestedNow(root, again, done) {
     }
   });
 }
-// A test copy that is made but whose question has not opened yet (the media server has not listed the
-// copy): what it waits for, what helps, and the way forward without waiting.
-function testsWaitingHTML(ib) {
-  const asked = new Set(((ib || {}).ds || []).filter(d => d.kind === 'canary').map(d => d.fix_id));
-  const ws = ((S.fixes || {}).fixes || []).filter(x => x.state === 'done' && x.canary_state === 'waiting' && !asked.has(x.id));
-  return ws.map(x => {
-    const p = ((ib || {}).plans || {})[x.plan_id], it = p && (p.items || []).find(i => i.fix_id === x.id);
-    if (it && !testWaits(it)) return ''; // answered since the fix list was read
-    const film = `<span class="tt">${esc(x.title || x.source_id)}</span>`;
-    return `<div class="small twait">${isSrt(x) ? `New subtitles for ${film} are ready to test.` : `Test copy of ${film} is ready.`} ${esc(listWaitWords(isSrt(x)))} <a href="#/activity">Activity →</a>${it && it.test ? untestedNowHTML(p, it.recipe) : ''}</div>`;
-  }).join('');
+// A decision on Home: its question, one sentence, the answers most people need; the rest under "More".
+const HOMEASK = {canary: 'Did the test film play right?', wrong: 'What should happen now?', release: 'Fix the rest like this one?', error: 'Try this film again?',
+  regression: 'Undo this fix?', lossy: 'Approve fixes that lose something?', plan: 'Approve these fixes?', when_now: 'Fix outside your hours?', purge_conflict: 'Continue deleting?'};
+// Why a test film is asked about, and how often.
+const WHYTEST = 'Only you can see the picture. We ask once per kind of problem, then fix the rest.';
+function homeDecision(d, p, fx) {
+  const dev = d.seen && d.seen.device ? esc(d.seen.device) : d.device_id ? devName(d.device_id) : 'your device', film = fx ? `<b>${esc(fx.title || fx.source_id)}</b>` : '';
+  let text = esc(cardQ(d, fx) || '');
+  if (d.kind === 'canary') text = srtAsk(d) ? `Play ${film || 'it'} on ${dev} with ${sidecarSubs(d)}.` : d.seen && !d.seen.direct && !d.seen.in_place && d.seen.version ? `Play ${film || 'it'} on ${dev}, version <b>${esc(d.seen.version)}</b>.` : d.seen && d.seen.direct && d.seen.direct.player ? `${film || 'It'} played directly on ${esc(d.seen.direct.player)}.` : `Play ${film || 'it'} on ${dev} for two minutes.`;
+  else if (d.kind === 'release' && d.remainder) text = `${film ? film + ' played right. ' : ''}Left: ${remainderLine(d.remainder)}.`;
+  else if (film) text = `${film}. ${text}`;
+  else if (p) text = `${planSize(p)}. ${text}`;
+  let h = `<div data-did="${esc(d.id)}"><h2>${d.kind === 'regression' && !offered(d, p, 'undo', fx) ? 'This copy plays worse' : HOMEASK[d.kind] || esc(dkind(d))}</h2><p class="mut">${text}</p>${d.kind === 'canary' ? `<p class="mut">${WHYTEST}</p>` : ''}${(d.advice || []).length ? `<p>Try first: ${esc(d.advice[0])}</p>` : ''}${d.unconfirmed_words ? `<p class="warn" role="alert">${esc(d.unconfirmed_words)}</p>` : ''}`;
+  if (DSTEP[d.id] || DUNDO[d.id]) return h + decisionButtons(d, cardAnswers(d, p, fx), p, fx) + '</div>';
+  const all = cardAnswers(d, p, fx), first = d.kind === 'canary' ? all.filter(r => r === 'played_right' || r === 'something_wrong' || r === 'continue' || r === 'stop') : d.kind === 'release' ? all : all.slice(0, 1), more = all.filter(r => !first.includes(r));
+  if ((d.kind === 'plan' || d.kind === 'lossy') && !p) h += '<p class="mut">Its plan could not be read.</p>';
+  else h += decisionButtons(d, first, p, fx);
+  return h + `<details class="small"><summary>More</summary>${more.length ? decisionButtons(d, more, p, fx) : ''}<a href="${decisionHref(d.id)}">See it in full</a></details></div>`;
 }
 function inboxHTML(ib) {
-  let h = INMSG ? `<div class="card banner small ${INMSG.cls}">${answerMsg(INMSG)}</div>` : '';
-  h += testsWaitingHTML(ib);
-  if (!ib || !ib.ds.length) return h;
-  // More open than shown: "200 of N", the shown ones those that waited longest.
-  const count = ib.total > ib.ds.length ? `${ib.ds.length} of ${plural(ib.total, 'decision')}, those waiting longest` : plural(ib.ds.length, 'decision');
-  return h + `<h2>Needs you: ${count}</h2><div class="inbox">` +
-    ib.ds.map(d => inboxCard(d, ib.plans[d.plan_id], ib.fixes[d.fix_id])).join('') + `</div>`;
+  // A "played right" that did not count is said once, on its card.
+  const said = INMSG && INMSG.cls === 'warn' && ib && ib.ds.length && ib.ds[0].unconfirmed_words;
+  const h = INMSG && !said ? `<p class="${INMSG.cls}" role="status">${answerMsg(INMSG)}</p>` : '';
+  if (!ib || !ib.ds.length) return h || '<h2>Nothing else to answer</h2>';
+  const d = ib.ds[0];
+  return h + homeDecision(d, ib.plans[d.plan_id], ib.fixes[d.fix_id]) + (ib.total > 1 ? `<p class="small"><a href="#/decisions">${plural(ib.total - 1, 'more question')}</a></p>` : '');
 }
 // Draws the inbox into #inbox and wires its buttons; an answer reads the list again.
 function drawInbox() {
@@ -3162,7 +2758,7 @@ function plansHTML(pl, kinds) {
   let h = `<h2>Plans</h2><div class="card wlist">`;
   const kindsOf = p => kinds && planOpen(p) ? kindSections(p, true) : '';
   h += pl.length ? pl.map(p => planRow(p) + (kindsOf(p) ? `<div data-plan="${esc(p.id)}">${kindsOf(p)}</div>` : '')).join('')
-    : '<span class="mut small">No plan yet. Pick films on the Library screen and make one, or an agent proposes one (playdocarr plan propose, or the propose_plan tool); a lossless plan may start on its own, anything lossy waits for you.</span>';
+    : '<span class="mut small">No plan yet.</span>';
   return h + `</div><div id="plmsg" class="mut small"></div>`;
 }
 // The plan behind a decision: device, who proposed it, and each file with its class, size,
@@ -3206,7 +2802,7 @@ function decisionButtons(d, answers = d.resolutions || [], p = null, fx = null) 
 }
 async function decisionList(v) {
   const ds = await openDecisions();
-  let h = '<h1>Needs you</h1><p class="sub">What only you decide: approvals, tests of a copy on your device, the rest of a kind, undo offers and failed fixes.</p>';
+  let h = '<h1>Needs you</h1>';
   if (ds === null) h += '<div class="card mut">This server keeps no decisions (it runs without fixes), or it does not answer.</div>';
   else if (!ds.length) h += '<div class="card mut">Nothing waits for you.</div>';
   else h += '<div class="card wlist">' + ds.map(d => `<div class="st need wrow"><div class="wh"><span class="sw">Needs you</span><a class="tt" href="${decisionHref(d.id)}">${esc(dkind(d))}</a><span class="wm">${esc(when(d.created_at))}</span></div><div class="mut small">${esc(d.note || '')}</div></div>`).join('') + '</div>';
@@ -3232,9 +2828,11 @@ screens.decisions = async (v, id) => {
   if (DMSG && DMSG.id === d.id) h += `<div class="small ${DMSG.cls}" style="margin-top:6px">${answerMsg(DMSG)}</div>`;
   if (open) h += `<div data-did="${esc(d.id)}">${decisionButtons(d, d.resolutions || [], p, fx)}</div>`;
   h += `</div>`;
-  if (p) h += kindSections(p) + planCard(p, d.id) + `<p class="small"><a href="${planHref(p.id)}">The whole plan →</a></p>`;
+  if (p) h += fold('plan', 'The plan', kindSections(p) + planCard(p, d.id) + `<p class="small"><a href="${planHref(p.id)}">The whole plan →</a></p>`);
   h += `<p class="small"><a href="#/decisions">Everything that needs you →</a> · <a href="#/activity">Activity</a></p>`;
+  const was = openFolds(v);
   v.innerHTML = h;
+  reopenFolds(v, was);
   const again = () => screens.decisions(v, d.id);
   if (p) wirePlanKinds(v, p, again);
   v.querySelectorAll('button[data-dres]').forEach(b => b.onclick = async () => {
@@ -3353,7 +2951,7 @@ async function purgeHTML() {
   const tot = p.totals || {}, hu = tot.hidden_undone || {}, ho = tot.held_originals || {};
   const held = hu.count || ho.count ? `<div class="small">On disk under hidden names: ${plural(hu.count || 0, 'undone copy', 'undone copies')}, <span class="num">${gb(hu.bytes)}</span> (eligible and waiting)${ho.count ? `; ${plural(ho.count, 'held original')}, <span class="num">${gb(ho.bytes)}</span>` : ''}.</div>` : '';
   let h = `<h3>Retention purge</h3><div class="card"><div>Retention purge: ${plural(copies, 'hidden copy', 'hidden copies')}, ${gb(el.size)} eligible; ${last}.</div>${held}
-    <div class="mut small">Undone copies stay on disk under hidden names until a purge deletes them, after each library's retention days: one you start here, or, only on a library where you chose it (Settings → Libraries, automatic purge), one the service runs by itself while nothing plays. An agent cannot start one. An original is deleted only when you ask (Delete original)${heldPurgeOn() ? ', or when the keep time you chose for replaced originals is up' : ''}.</div>`;
+    <div class="mut small">Hidden copies go only after each library's undo time. An agent cannot start this. An original is deleted only when you ask${heldPurgeOn() ? ', or when its undo time is up' : ''}.</div>`;
   if (!p.on) h += `<div>${offLine('Retention purge', p.off_reasons, FOFF, 'h-fixes')}</div>`;
   if (u.step === 'done') h += `<div class="small ${u.bad ? 'warn' : 'ok'}" style="margin-top:6px">${esc(u.text)}</div>`;
   if (u.step === 'bad') h += `<div class="small bad" style="margin-top:6px">${u.refused ? 'Nothing deleted: ' : 'The run failed: '}${esc(u.text)}</div>`;
@@ -3592,8 +3190,8 @@ const profileOptions = sel => offeredProfiles(sel).map(q => `<option value="${es
 function devicesHTML(players) {
   const edit = canEditDevices();
   if (!S.devicesKept) return '<span class="mut">This server keeps no devices, so the page uses the profile of a player you confirmed, or the first profile.</span>';
-  let h = `<div class="mut small">The device a check is made for. The current one is used on every page, in the command line and by agents.</div>`;
-  if (!S.devices.length) h += `<div class="mut" style="margin-top:8px">None yet.${edit ? ' Name the device you watch on and the profile it plays as, or make one from a player you confirmed below.' : ' An owner token can add one.'}</div>`;
+  let h = '';
+  if (!S.devices.length) h += `<div class="mut" style="margin-top:8px">None yet.${edit ? ' Add the device you watch on.' : ' An owner token can add one.'}</div>`;
   for (const d of S.devices) {
     if (edit && DEVUI.edit === d.id) { h += deviceForm(d, players); continue; }
     const pls = (d.players || []).length ? d.players.map(playerWords).join(' · ') : '<span class="mut">no player bound</span>';
@@ -3604,8 +3202,8 @@ function devicesHTML(players) {
       <div class="small">Plays as ${d.profile_name ? esc(d.profile_name) : '<span class="warn">a profile no longer installed — choose another</span>'}</div>
       <div class="small">Players: ${pls}</div><div class="fixkinds" data-kinds="${esc(d.id)}"></div><div class="devmsg small mut"></div></div>`;
   }
-  if (edit) h += `<div class="row" style="margin-top:12px"><input id="dvname" maxlength="${DEVNAME_MAX}" autocomplete="off" placeholder="Living-room TV" aria-label="Device name">
-    <select id="dvprof" aria-label="Profile it plays as">${profileOptions(newProfile(profileId()))}</select><button id="dvadd" class="${S.devices.length ? 'ghost' : ''}">Add device</button><span id="dvmsg" class="mut small"></span></div>`;
+  if (edit) h += `<details class="more" data-fold="dvadd" ${S.devices.length ? '' : 'open'}><summary>Add a device</summary><div class="row"><input id="dvname" maxlength="${DEVNAME_MAX}" autocomplete="off" placeholder="Living-room TV" aria-label="Device name">
+    <select id="dvprof" aria-label="Profile it plays as">${profileOptions(newProfile(profileId()))}</select><button id="dvadd" class="${S.devices.length ? 'ghost' : ''}">Add device</button><span id="dvmsg" class="mut small"></span></div></details>`;
   return h;
 }
 // One device being edited: its name, profile and players (a player bound to
@@ -3727,52 +3325,49 @@ screens.devices = async v => {
   if (gen !== routeGen) return;
   S.players = pl.players || [];
   const cur = profileId(), caps = pl.capabilities || {}, chosen = deviceChosen(), d0 = device(), edit = canEditDevices();
-  let h = `<h1>Devices</h1><p class="sub">Which device you watch on decides what needs fixing. What your device actually did overrides any profile.</p>`;
+  let h = `<h1>Devices</h1>`;
   h += hdr10PlusNote();
   h += sessionsRefusedNote('dev-sessions-refused');
   const list = pl.players || [];
-  h += `<h2>Your devices</h2><div class="card" id="devs">${devicesHTML(list)}</div>`;
+  h += `<div class="card" id="devs">${devicesHTML(list)}</div>`;
   h += `<h2>Players seen on your media server</h2><div class="card">`;
-  h += reportLine(pl.media_server_kind, pl.capabilities);
+  h += list.length ? '' : reportLine(pl.media_server_kind, pl.capabilities);
   if (!obs.watching) h += `<span class="mut">Playback watching is off, so the service learns nothing from real playback.</span> <a href="#/help?a=h-watch">How to turn it on →</a>`;
   else if (caps && caps.sessions === false) h += '<span class="mut">This kind of media server does not tell what is playing, so players cannot be discovered. Choose a profile below.</span>';
-  else if (!list.length) h += '<span class="mut">None yet — a player appears here after something is watched on it. Play any film on your device while this service runs: how the media server delivered it beats any profile.</span>';
+  else if (!list.length) h += '<span class="mut">None yet. Play any film on your device and it appears here.</span>';
   else {
-    h += `<div class="mut small" style="margin-bottom:8px">Say which players are yours. For each TV app, say where a film opens: if it opens in another app, that other app is the real player and this app's own report does not describe it.</div>`;
     for (const p of list) {
       const n = p.plays || {};
       const fc = p.forecast_ready ? (p.profile_captured ? '✓ This app reported what it can play; used for an early forecast.' : '✓ Ready for an early forecast.')
         : esc(p.forecast_why) + (p.profile_captured && /^this app has not sent/.test(p.forecast_why || '') ? ' (A profile the media server passed for this app earlier is kept, but a forecast uses only the app\'s own device report.)' : '');
-      h += `<div class="player" data-id="${esc(p.id)}">
-        <div class="row" style="justify-content:space-between"><div><b>${esc(p.device)}</b> <span class="mut small">${esc(p.client)} ${esc(p.client_version)} · last seen ${when(p.last_seen)}</span></div>
-        <div class="small">${Object.keys(n).map(m => `<span class="${(METHOD[m] || [''])[0]}">${n[m]} × ${esc((METHOD[m] || ['', m])[1])}</span>`).join(' · ')}</div></div>
+      h += `<details class="player" data-id="${esc(p.id)}"><summary class="row" style="justify-content:space-between"><div><b>${esc(p.device)}</b> <span class="mut small">${esc(p.client)} ${esc(p.client_version)} · last seen ${when(p.last_seen)}</span></div>
+        <div class="small">${Object.keys(n).map(m => `<span class="${(METHOD[m] || [''])[0]}">${n[m]} × ${esc((METHOD[m] || ['', m])[1])}</span>`).join(' · ')}</div></summary>
         ${(p.last_reasons || []).length ? `<div class="small mut">Why the server last converted: ${p.last_reasons.map(r => esc(plain(r))).join(', ')}</div>` : ''}
         <div class="row small pq">
           <label>Yours? <select data-f="state"><option value="">not asked</option><option value="mine" ${p.state === 'mine' ? 'selected' : ''}>yes, mine</option><option value="not_mine" ${p.state === 'not_mine' ? 'selected' : ''}>not mine</option></select></label>
           <label>Where does a film open? <select data-f="opens_in"><option value="">not asked</option>${Object.keys(OPENS).map(k => `<option value="${k}" ${p.opens_in === k ? 'selected' : ''}>${OPENS[k]}</option>`).join('')}</select></label>
           <label>Profile <select data-f="profile_id"><option value="">none</option>${offeredProfiles(p.profile_id).map(q => `<option value="${esc(q.id)}" ${p.profile_id === q.id ? 'selected' : ''}>${esc(q.name)}${q.id === p.suggested_profile ? ' (suggested)' : ''}</option>`).join('')}</select></label>
           <span class="msg mut"></span></div>
-        <div class="small ${p.forecast_ready ? 'ok' : 'mut'}">${fc}</div>${playerDeviceLine(p, edit)}${p.state === 'mine' && p.opens_in === 'in_app' && caps.client_profiles !== false ? `<div class="capture small" data-id="${esc(p.id)}" data-kind="${esc(pl.media_server_kind || '')}"></div>` : ''}</div>`;
+        <div class="small ${p.forecast_ready ? 'ok' : 'mut'}">${fc}</div>${playerDeviceLine(p, edit)}${p.state === 'mine' && p.opens_in === 'in_app' && caps.client_profiles !== false ? `<div class="capture small" data-id="${esc(p.id)}" data-kind="${esc(pl.media_server_kind || '')}"></div>` : ''}</details>`;
     }
   }
   h += knownPlayersHTML(edit);
   h += `</div>`;
   // The profile picker: an owner sets the current device's profile here (or,
   // with no device yet, makes "My device"); anyone else sees it read-only.
-  h += `<h2>Device profile</h2><div class="grid2">`;
+  const top = h; h = '<div class="grid2">';
   for (const p of offeredProfiles(chosen ? cur : '')) {
     const mine = p.id === cur && chosen;
     const pick = !edit || mine ? '' : `<button data-pick="${esc(p.id)}">${d0 ? 'Use for ' + esc(d0.name) : 'This is my device'}</button>`;
     h += `<div class="card" style="margin:0"><h3>${esc(p.name)}</h3>
       <div class="small">${p.verified ? '<span class="ok">Verified</span>' : '<span class="warn">Tested on one device</span>'} · <span class="mut">Based on: ${esc(p.source)}</span></div>
-      ${p.notes ? `<div class="small" style="margin-top:6px">${esc(p.notes)}</div>` : ''}
+      ${p.notes ? tuck('pn-' + p.id, `<div class="small">${esc(p.notes)}</div>`, 'What was measured') : ''}
       <div class="row" style="margin-top:10px">${mine ? `<span class="ok"><b>✓ ${d0 ? esc(d0.name) + ' plays as this' : 'Your device'}</b></span>` : pick}</div></div>`;
   }
-  h += `</div><div class="mut small" style="margin-top:6px">Device not listed? <a href="#/help?a=h-profiles">Add a profile</a> — contributions welcome.</div>`;
-  h += `<h2>Tested setups</h2><div class="card">${setupsHTML()}</div>`;
+  h += `</div><div class="mut small" style="margin-top:6px">Device not listed? <a href="#/help?a=h-profiles">Add a profile</a>.</div>`;
+  const profiles = h; h = '';
   // "Problem with a film": what the viewer saw, kept apart from what the server reported.
   const title = x => x.title || 'Untitled file';
-  h += `<h2>Problem with a film</h2><div class="card">`;
   if (!pl.recording) h += '<span class="mut">This server keeps no records, so reports cannot be saved.</span>';
   else if (!(sy.recent || []).length) h += '<span class="mut">Nothing has been watched yet. After you watch a film, it is offered here.</span>';
   else {
@@ -3784,8 +3379,11 @@ screens.devices = async v => {
   }
   if ((sy.symptoms || []).length) h += `<h3 style="margin-top:14px">Reported</h3><ul class="plain small">${sy.symptoms.slice(0, 10).map(x =>
     `<li><b>${esc(title(x))}</b> — ${esc(SYMPTOM[x.kind] || x.kind)}${x.note ? ': ' + esc(x.note) : ''} <span class="mut nw">${when(x.created_at)}</span></li>`).join('')}</ul>`;
-  h += `</div>`;
+  h = top + fold('profiles', 'TV profiles', profiles, !chosen) + fold('setups', 'Tested setups', setupsHTML()) + fold('problem', 'Report a problem', h);
+  const was = openFolds(v), wasPlayers = new Set([...v.querySelectorAll('details.player[open]')].map(e => e.dataset.id));
   v.innerHTML = h;
+  reopenFolds(v, was);
+  v.querySelectorAll('details.player').forEach(e => { if (wasPlayers.has(e.dataset.id)) e.open = true; });
   document.querySelectorAll('button[data-pick]').forEach(b => b.onclick = () => devWrite(b,
     d0 ? api('/devices/' + encodeURIComponent(d0.id), {method: 'PUT', json: {profile_id: b.dataset.pick}})
       : api('/devices', {method: 'POST', json: {name: 'My device', profile_id: b.dataset.pick}})));
@@ -3872,42 +3470,45 @@ async function captureBoxes() {
   if (boxes.length && boxes[0].isConnected) timer = setInterval(() => boxes.forEach(el => el.refresh()), 5000);
 }
 
-// ---- Settings ---------------------------------------------------------------------
-// Settings (design product-surface-v1 §2, §3) in seven sections. Each part saves on its own. Only the
-// owner changes a setting (agents never write settings); anyone else sees every value in force and each
-// save button off with the reason said. One "Show advanced" toggle, remembered in this browser, shows the
-// rarely needed fields; hiding them changes nothing they do.
-const SECTIONS = [['s-connections', 'Connections'], ['s-libraries', 'Libraries'], ['s-fixing', 'Fixing'], ['s-access', 'Agents & access'], ['s-cleanup', 'Cleanup'], ['s-sharing', 'Share results'], ['s-system', 'System']];
+// ---- Settings -------------------------------------------------------------------------
+// Two cards: Connections and Replace files. Everything else is under "Show advanced", one closed group each
+// (decision 2026-12-23-one-question-interface). A link to a section (?a=s-…) opens its group.
+const SECTIONS = [['s-libraries', 'Libraries'], ['s-fixing', 'Schedule & storage'], ['s-alerts', 'Alerts'], ['s-access', 'Agents & access'], ['s-cleanup', 'Cleanup'], ['s-sharing', 'Share results'], ['s-system', 'System']];
 const ADVANCED = 'dpd_settings_advanced';
 // Why a settings control is off for this caller; '' for the owner.
 const settingsOff = () => S.me.role === 'owner' ? '' : 'Only the owner changes settings' + (S.me.role ? `; this page signed in with a ${esc(S.me.role)} token` : '') + '.';
 // A save button: off, with the reason beside it, for anyone but the owner.
 const saveButton = (attr, label) => { const off = settingsOff(); return `<button ${attr} ${off ? 'disabled' : ''}>${label}</button>${disabledHint(off)}`; };
 screens.settings = async v => {
+  const gen = routeGen;
   try { S.settings = await api('/settings'); } catch (e) {}
-  const [nsR, chR, wvR, pvR, ovR, cvR, fcR] = await Promise.allSettled([api('/settings/notifications'), api('/notifications/telegram/chats'),
-    api('/settings/work'), api('/settings/placement'), api('/settings/originals'), api('/settings/connections'), api('/settings/forecast')]);
+  const [nsR, chR, wvR, pvR, ovR, cvR, fcR, rvR] = await Promise.allSettled([api('/settings/notifications'), api('/notifications/telegram/chats'),
+    api('/settings/work'), api('/settings/placement'), api('/settings/originals'), api('/settings/connections'), api('/settings/forecast'), api('/settings/replace')]);
+  if (gen !== routeGen) return;
   const val = p => p.status === 'fulfilled' ? p.value : null;
-  const ns = val(nsR), chats = (val(chR) || {}).chats || [], wv = val(wvR), pv = val(pvR), ov = val(ovR), cv = val(cvR);
+  const ns = val(nsR), chats = (val(chR) || {}).chats || [], wv = val(wvR), pv = val(pvR), ov = val(ovR), cv = val(cvR), rv = val(rvR), fx = (S.health || {}).fixes || {};
   S.arrAdding = '';
-  const inst = (S.settings || {}).installation || [], adv = store.get(ADVANCED) === '1', off = settingsOff();
-  let h = `<h1>Settings</h1><p class="sub">Each part saves on its own. Agents never change settings.</p>
-    <nav class="subnav" aria-label="Settings sections">${SECTIONS.map(s => `<a href="#/settings?a=${s[0]}" data-jump="${s[0]}">${s[1]}</a>`).join('')}</nav>
-    <div class="row small"><label class="nw inl"><input type="checkbox" id="advtog" ${adv ? 'checked' : ''}> Show advanced</label><span class="mut">space kept for temporary copies, details for replacing originals, container settings</span></div>`;
-  if (off) h += `<div class="card banner small">${off} Everything here shows what is in force.</div>`;
-  h += `<div id="settings"${adv ? ' class="showadv"' : ''}>`;
-  const arrBox = cv ? connectionsHTML(cv) : `<h3>Radarr, Sonarr and qBittorrent</h3><div class="card mut small">The connections could not be read.</div>`;
-  h += `<section id="s-connections"><h2>Connections</h2><div id="s-connover">${connOverviewHTML(cv)}</div>${serverHTML()}<div id="s-arr">${arrBox}</div><div id="s-notify">${ns ? notifyHTML(ns, chats) : ''}</div></section>`;
-  h += `<section id="s-libraries">` + (pv ? placementHTML(pv, ov) : '<h2>Libraries</h2><div class="card mut">Not available.</div>') + `</section>`;
-  const fx = (S.health || {}).fixes || {};
-  h += `<section id="s-fixing"><h2>Fixing</h2>${fx.on ? '' : `<div class="card small">${offLine('Fixing', fx.off, FOFF, 'h-fixes')}</div>`}${wv ? workHTML(wv) : ''}${forecastHTML(val(fcR))}${fixTypesHTML()}</section>`;
-  h += `<section id="s-access"><h2>Agents &amp; access</h2>${wv ? agentSwitchesHTML(wv) : ''}<div id="access"></div></section>`;
-  h += `<section id="s-cleanup"><h2>Cleanup</h2><div id="cleanup" class="card mut">Loading…</div></section>`;
-  h += `<section id="s-sharing"><h2>Share results</h2>${sharingHTML()}</section>`;
-  h += `<section id="s-system"><h2>System</h2>${systemHTML(inst)}</section></div>`;
-  v.innerHTML = h;
+  const want = new URLSearchParams(location.hash.split('?')[1] || '').get('a') || '', off = settingsOff();
+  if (SECTIONS.some(x => x[0] === want) || want === 's-forecast' || want === 's-notify' || want === 's-telegram') store.set(ADVANCED, '1');
+  const adv = store.get(ADVANCED) === '1', none = '<p class="mut">Not available.</p>';
+  const body = {
+    's-libraries': pv ? placementHTML(pv, ov) : none,
+    's-fixing': (fx.on ? '' : `<p>${offLine('Fixing', fx.off, FOFF, 'h-fixes')}</p>`) + (wv ? workHTML(wv) : none) + forecastHTML(val(fcR)) + fixTypesHTML(),
+    's-alerts': `<div id="s-notify">${ns ? notifyHTML(ns, chats) : none}</div>`,
+    's-access': `${wv ? agentSwitchesHTML(wv) : ''}<div id="access"></div>`,
+    's-cleanup': '<div id="cleanup" class="mut">Loading…</div>', 's-sharing': sharingHTML(), 's-system': systemHTML((S.settings || {}).installation || []),
+  };
+  const mine = {'s-forecast': 's-fixing', 's-notify': 's-alerts', 's-telegram': 's-alerts'}[want] || want;
+  v.innerHTML = `<div class="col"><h1>Settings</h1>${off ? `<p class="mut">${off}</p>` : ''}
+    <section class="card" id="s-connections"><h2>Connections</h2>${serverHTML()}<div id="s-arr">${cv ? connectionsHTML(cv) : none}</div>${ns ? telegramRow(ns.telegram || {}) : ''}</section>
+    <section class="card" id="s-replace"></section>
+    <div class="acts"><button id="advtog" class="link" aria-expanded="${adv}" aria-controls="settings">${adv ? 'Hide advanced' : 'Show advanced'}</button></div>
+    <div id="settings" class="${adv ? '' : 'hide'}">${SECTIONS.map(([id, name]) => `<details class="group" id="${id}" ${id === mine ? 'open' : ''}><summary>${esc(name)}</summary><div class="gbody">${body[id]}</div></details>`).join('')}</div></div>`;
+  // A link to one app opens its form.
+  const form = {'s-qbit': '#s-qbit details', 's-telegram': '#s-telegram'}[want], fd = form && $(form); if (fd) fd.open = true;
   const tog = $('#advtog');
-  tog.onchange = () => { store.set(ADVANCED, tog.checked ? '1' : ''); $('#settings').classList.toggle('showadv', tog.checked); };
+  tog.onclick = () => { const on = $('#settings').classList.toggle('hide') === false; store.set(ADVANCED, on ? '1' : ''); tog.textContent = on ? 'Hide advanced' : 'Show advanced'; tog.setAttribute('aria-expanded', String(on)); };
+  drawReplace(rv, () => screens.settings(v));
   wireServer(() => screens.settings(v));
   if (cv) wireConnections(cv);
   if (ns) wireNotify(v);
@@ -3918,29 +3519,38 @@ screens.settings = async v => {
   await drawCleanup(ov);
   await drawSharing();
 };
+// The Replace files card: the question with the answer in force picked.
+function drawReplace(rv, again) {
+  const box = $('#s-replace'); if (!box) return;
+  QA = {pick: rv && (rv.answer === 'yes' || rv.answer === 'no') ? rv.answer : '', torrents: '', msg: ''};
+  askQuestion(box, rv, {save: 'Save', now: rv && rv.answer}, again);
+}
 // The connected server's version, and whether this release was tested with it (fixes refused if not).
 const serverVersionLine = m => {
   if (m.source === 'none' || !m.version_known) return '';
   const tested = (m.tested_versions || []).join(', ') || 'none';
-  return m.version_tested ? `<div class="small mut" id="ms-version">Version ${esc(m.version)}, tested with this release.</div>`
+  return m.version_tested ? `<div class="hide" id="ms-version">Version ${esc(m.version)}, tested with this release.</div>`
     : `<div class="small warn" id="ms-version">Version ${esc(m.version || '(not given)')} has not been tested with this release (tested: ${esc(tested)}): ${m.untested_allowed
       ? 'fixes run anyway, because PLAYDOCARR_ALLOW_UNTESTED_SERVER is on.' : 'reports only; fixes are refused until it runs a tested version, or PLAYDOCARR_ALLOW_UNTESTED_SERVER is on.'}</div>`;
 };
 // Connections: the media server (its kind, address and key, tested before it is saved).
 function serverHTML() {
+  const m = (S.settings || {}).media_server || {source: 'none'}, kinds = (S.settings || {}).media_server_kinds || [];
+  const mOff = m.editable === false ? 'This server takes its connection from the container settings only.' : settingsOff(), open = m.source === 'none' || !m.version_known || S.kindPick;
+  const name = (kinds.find(k => k.kind === m.kind) || {name: 'Media server'}).name;
+  return `<div id="s-server"><details class="connform" ${open ? 'open' : ''}>${m.source === 'none' ? connRow('Media server', null, 'Connect') : connRow(name, m.version_known ? {ok: true} : null)}${serverFields(m.source === 'none' ? 'Connect' : 'Save', mOff)}</details>
+    ${sessionsRefusedNote('ms-sessions-refused')}${serverVersionLine(m)}</div>`;
+}
+// The three fields and the button, the same on the first run.
+function serverFields(button, off = '') {
   const m = (S.settings || {}).media_server || {source: 'none'};
   const kinds = (S.settings || {}).media_server_kinds || [], kind = S.kindPick || m.kind || (kinds[0] || {}).kind || 'jellyfin', same = kind === (m.kind || kind);
-  const ad = kinds.find(k => k.kind === kind) || {name: 'Media server', url_example: 'http://media-server:8096', token_name: 'API key', token_help: ''};
-  const mOff = m.editable === false ? 'This server takes its connection from the container settings only.' : settingsOff();
-  return `<div id="s-server"><h3>Media server</h3><div class="card">${m.source === 'none' ? '' : `<div class="connrow">${connTag(m.version_known ? {ok: true} : null)} <b>${esc((kinds.find(k => k.kind === m.kind) || {name: 'Media server'}).name)}</b> <span class="mut small">${esc(m.url || '')}</span></div>`}<div class="small mut">${esc(SOURCE[m.source] || m.source)}</div>
-    ${sessionsRefusedNote('ms-sessions-refused')}${serverVersionLine(m)}
-    <details class="connform" ${m.source !== 'none' && m.version_known && !S.kindPick ? '' : 'open'}><summary>${m.source === 'none' ? 'Connect it' : 'Change the media server'}</summary>
-    <label for="mkind">Kind</label><select id="mkind">${kinds.map(k => `<option value="${esc(k.kind)}" ${k.kind === kind ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</select>
-    <label for="murl">${esc(ad.name)} address</label><input id="murl" placeholder="${esc(ad.url_example)}" autocomplete="off" value="${esc(same ? m.url || '' : '')}">
-    ${fieldLabel('mkey', esc(ad.token_name), same && m.api_key_set, ad.token_help ? esc(ad.token_help) : '')}
-    <input id="mkey" type="password" autocomplete="new-password" placeholder="${same && m.api_key_set ? 'saved — leave empty to keep it' : 'paste it here'}">
-    <div class="row" style="margin-top:12px"><button id="msave" ${mOff ? 'disabled' : ''}>Test and save</button>${disabledHint(mOff)}</div><div id="mmsg" class="mut small" role="status"></div>
-    <div class="mut small" style="margin-top:8px">The pair is tested first; if the server refuses it, nothing changes. The key is stored by this service and never shown again; a different kind of server needs its own key. This service only reads from the media server.</div></details></div></div>`;
+  const ad = kinds.find(k => k.kind === kind) || {name: 'Media server', url_example: 'http://media-server:8096', token_name: 'API key', token_help: ''}, kept = same && m.api_key_set;
+  return `<label for="mkind">Server</label><select id="mkind">${kinds.map(k => `<option value="${esc(k.kind)}" ${k.kind === kind ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</select>
+    <label for="murl">Address</label><input id="murl" placeholder="${esc(ad.url_example)}" autocomplete="off" inputmode="url" value="${esc(same ? m.url || '' : '')}">
+    <label for="mkey">${esc(ad.token_name)}</label><input id="mkey" type="password" autocomplete="new-password" placeholder="${kept ? 'saved' : ''}">
+    ${ad.token_help ? `<details class="small"><summary>Where to find it</summary><p class="mut">${esc(ad.token_help)}</p></details>` : ''}
+    <div class="acts"><button id="msave" ${off ? 'disabled' : ''}>${button}</button></div>${off ? `<p class="mut">${off}</p>` : ''}<div id="mmsg" role="status"></div>`;
 }
 // The media server form's kind picker and "Test and save" (Settings and the first run): redraw()
 // draws the form again for another kind; saved(answer) runs after the pair was accepted and saved.
@@ -3969,39 +3579,27 @@ function wireServer(redraw, saved) {
 // except a webhook password the moment it is made.
 const ARRNAME = {radarr: 'Radarr', sonarr: 'Sonarr'};
 const ARREX = {radarr: ['http://radarr:7878', '/movies=/library/films', 'film'], sonarr: ['http://sonarr:8989', '/tv=/library/series', 'series']};
-const QAUTH = {password: 'Username and password', api_key: 'API key (qBittorrent 5.2 and later)', none: 'None (qBittorrent lets this address in without a login)'};
-// The last time a connection was tested or used in this run: when, and ok or the code.
-const connCheckLine = c => !c ? '<span class="mut">Last check: none since the service started.</span>'
-  : `Last check ${esc(when(c.at))}: ` + (c.ok ? `<span class="ok">ok</span>${c.version ? ' · version ' + esc(c.version) : ''}` : `<span class="bad">${esc(c.code || 'failed')}</span>`);
+const QAUTH = {password: 'Username and password', api_key: 'API key (5.2 and later)', none: 'None'};
 // The last "On Import" call from that Radarr or Sonarr.
 const hintLine = h => !h ? '<div class="mut">Last import hint: none since the service started.</div>'
   : `<div>Last import hint ${esc(when(h.at))}${h.event ? ' (' + esc(h.event) + ')' : ''}: ${h.ok ? '<span class="ok">ok</span>' : `<span class="bad">${esc(h.code || 'refused')}</span>`}</div>`;
 // The state of one connection at a glance: a tag, the app and its version, and when it was last asked.
-const connTag = c => !c ? '<span class="tag">Saved, not checked yet</span>' : c.ok ? '<span class="tag ok">✓ Connected</span>' : '<span class="tag bad">Not answering</span>';
-const connRow = (nm, c, url) => `<div class="connrow">${connTag(c)} <b>${esc(nm)}${c && c.ok && c.version ? ' ' + esc(c.version) : ''}</b> <span class="mut small">${esc(url || '')}</span></div><div class="small">${connCheckLine(c)}</div>`;
-// The line at the top of Connections: every app this service can talk to, connected or not.
-function connOverviewHTML(cv) {
-  const m = (S.settings || {}).media_server || {source: 'none'}, item = (nm, c, on) => `<li>${on ? connTag(c) : '<span class="tag">Not connected</span>'} ${esc(nm)}</li>`;
-  const kind = ((S.settings || {}).media_server_kinds || []).find(k => k.kind === m.kind) || {name: 'Media server'};
-  let h = `<ul class="connover small" aria-label="Connections at a glance">` + item(m.source === 'none' ? 'Media server' : kind.name, m.version_known ? {ok: true} : null, m.source !== 'none');
-  for (const k of Object.keys(ARRNAME)) {
-    const mine = ((cv || {}).arr || []).filter(a => a.kind === k);
-    h += mine.length ? mine.map(a => item(a.name || ARRNAME[k], a.last_check, true)).join('') : item(ARRNAME[k], null, false);
-  }
-  const q = (cv || {}).qbittorrent;
-  return h + item('qBittorrent', q && q.last_check, !!q) + '</ul>';
-}
+const connTag = c => !c ? '<span class="mut">Not checked yet</span>' : c.ok ? '<span class="ok">✓ Connected</span>' : '<span class="bad">Not answering</span>';
+// One app's row: its name, its state, and the word that opens its fields.
+const connRow = (nm, c, word = 'Change') => `<summary class="conn"><b>${esc(nm)}</b>${word === 'Connect' ? '' : connTag(c)}<span class="do">${word}</span></summary>`;
+// Telegram's row: its form is with the other alerts.
+const telegramRow = t => `<div class="conn tg"><b>Telegram</b>${t.enabled ? '<span class="ok">✓ On</span>' : ''}<a href="#/settings?a=s-telegram">${t.enabled ? 'Change' : 'Connect'}</a></div>`;
+// Radarr, Sonarr and qBittorrent: one row each, its fields behind Connect or Change.
 function connectionsHTML(cv) {
   const list = cv.arr || [], off = settingsOff();
-  let h = `<h3>Radarr, Sonarr and qBittorrent</h3><div class="mut small">Optional. Radarr and Sonarr are asked to rescan a film or series after a fix or an undo, so they keep pointing at the right file, and may tell this service when they import one. qBittorrent is only read: whether a file is still seeding before its original may go. <a href="#/help?a=h-arr">What each one does →</a></div><div id="connmsg" class="small" role="status"></div>`;
+  let h = `<div id="connmsg" role="status"></div>`;
   for (const k of Object.keys(ARRNAME)) {
     const mine = list.filter(a => a.kind === k);
-    h += `<h3>${ARRNAME[k]}</h3>` + mine.map(a => arrCardHTML(a, (S.arrFresh || {})[a.id])).join('');
-    h += S.arrAdding === k ? arrCardHTML({kind: S.arrAdding, rescan_after_fix: true})
-      : `<div class="row" style="margin-top:8px"><button class="ghost" data-addarr="${k}" ${off ? 'disabled' : ''}>Connect ${mine.length ? 'another ' : ''}${ARRNAME[k]}</button>${disabledHint(off)}</div>`;
+    h += mine.map(a => arrCardHTML(a, (S.arrFresh || {})[a.id])).join('');
+    if (S.arrAdding === k) h += arrCardHTML({kind: k, rescan_after_fix: true});
+    else if (!mine.length) h += `<div class="conn"><b>${ARRNAME[k]}</b><button class="link" data-addarr="${k}" ${off ? 'disabled' : ''}>Connect</button></div>`;
   }
   h += qbitHTML(cv.qbittorrent, cv.qbittorrent_auth_modes || Object.keys(QAUTH));
-  if (list.length || cv.qbittorrent) h += `<div class="row small" style="margin-top:8px"><button id="connretest" class="ghost" ${off ? 'disabled' : ''}>Test every connection again</button>${disabledHint(off)}<span id="retestmsg" class="mut small" role="status"></span></div>`;
   S.arrFresh = null; // a new webhook password is shown once
   return h;
 }
@@ -4009,52 +3607,47 @@ function connectionsHTML(cv) {
 // one is a short row; its fields open with Change, and stay open while it does not answer.
 function arrCardHTML(a, fresh) {
   const key = a.id || 'new', kind = a.kind || 'radarr', nm = ARRNAME[kind] || kind, ex = ARREX[kind] || ARREX.radarr, off = settingsOff();
-  let h = `<div class="card" data-arr="${esc(key)}" data-kind="${esc(kind)}">`;
-  h += a.id ? connRow(a.name || nm, a.last_check, a.url) + `<div class="small" data-arrnote role="status"></div><details class="connform" ${a.last_check && !a.last_check.ok ? 'open' : ''}><summary>Change this ${esc(nm)}</summary>` : `<b>New ${esc(nm)}</b>`;
+  // Its folders are matched to this machine's by itself; a map is asked for only where that failed.
+  const lost = ((a.paths || {}).folders || []).filter(x => !x.local), bad = a.last_check && !a.last_check.ok;
+  const map = `${fieldLabel('am-' + esc(key), 'Folder map', undefined, `<code>${esc(ex[1])}</code>`)}
+    <input id="am-${esc(key)}" data-f="map" autocomplete="off" placeholder="${esc(ex[1])}" value="${esc(a.path_map || '')}">`;
+  let h = `<div data-arr="${esc(key)}" data-kind="${esc(kind)}">`;
+  const note = a.id ? `<div data-arrnote role="status"></div>${lost.length && !bad ? `<p class="bad">Its folder <code>${esc(lost[0].folder)}</code> was not found here.</p>` : ''}` : '';
+  h += a.id ? `<details class="connform" ${bad ? 'open' : ''}>${connRow(a.name || nm, a.last_check)}` : `<h3>${esc(nm)}</h3>`;
   h += `
+    <label for="au-${esc(key)}">Address</label><input id="au-${esc(key)}" data-f="url" autocomplete="off" inputmode="url" placeholder="${esc(ex[0])}" value="${esc(a.url || '')}">
+    <label for="ay-${esc(key)}">API key</label><input id="ay-${esc(key)}" data-f="key" type="password" autocomplete="new-password" placeholder="${a.api_key_set ? 'saved' : ''}">
+    ${lost.length ? map : ''}<details class="small"><summary>More</summary>
     <label for="an-${esc(key)}">Name</label><input id="an-${esc(key)}" data-f="name" maxlength="60" autocomplete="off" placeholder="${esc(nm)}" value="${esc(a.name || '')}">
-    <label for="au-${esc(key)}">${esc(nm)} address</label><input id="au-${esc(key)}" data-f="url" autocomplete="off" placeholder="${esc(ex[0])}" value="${esc(a.url || '')}">
-    ${fieldLabel('ay-' + esc(key), 'API key', a.id ? !!a.api_key_set : undefined, `In ${esc(nm)}: Settings → General → Security.`)}
-    <input id="ay-${esc(key)}" data-f="key" type="password" autocomplete="new-password" placeholder="${a.api_key_set ? 'saved — leave empty to keep it' : 'paste it here'}">
-    ${fieldLabel('am-' + esc(key), 'Path map', undefined, `Only if ${esc(nm)} sees the files under other paths than this service: <code>${esc(nm.toLowerCase())}_path=path_here</code>, several separated by <code>;</code>. For example <code>${esc(ex[1])}</code>.`)}
-    <input id="am-${esc(key)}" data-f="map" autocomplete="off" placeholder="${esc(ex[1])}" value="${esc(a.path_map || '')}">
-    <div style="margin-top:10px"><label class="nw inl"><input type="checkbox" data-f="rescan" ${a.rescan_after_fix ? 'checked' : ''}> Ask ${esc(nm)} to rescan the ${ex[2]} after a fix or an undo</label></div>
-    <div class="mut small">On by default. ${esc(nm)} then reads the folder again and keeps pointing at the right file; if it ends up on another file, the fix shows a warning. Nothing else is ever asked of it.</div>
-    <div style="margin-top:10px"><label class="nw inl"><input type="checkbox" data-f="hint" ${a.import_hint ? 'checked' : ''}> Accept ${esc(nm)}'s "On Import" webhook</label></div>
-    <div class="mut small">Off by default. A hint only: a new file is read sooner. It never starts a fix and never skips your fix hours or the seeding check.</div>`;
-  h += `<div class="row" style="margin-top:12px"><button data-arrsave ${off ? 'disabled' : ''}>Test and save</button>${a.id ? `<button class="ghost" data-arrdel ${off ? 'disabled' : ''}>Remove</button>` : `<button class="ghost" data-arrcancel>Cancel</button>`}${disabledHint(off)}</div><div class="mut small" data-arrmsg role="status"></div>${a.id ? '</details>' : ''}`;
+    ${lost.length ? '' : map}
+    <label class="inl"><input type="checkbox" data-f="rescan" ${a.rescan_after_fix ? 'checked' : ''}> Rescan the ${ex[2]} after a fix</label>
+    <label class="inl"><input type="checkbox" data-f="hint" ${a.import_hint ? 'checked' : ''}> Read new imports sooner (webhook)</label>`;
   if (a.id && a.import_hint) {
-    const pw = fresh ? `<code class="nw">${esc(fresh)}</code> <span class="warn">shown this once — copy it now</span>`
-      : `set; it is not shown again. <button class="ghost small" data-newsecret ${off ? 'disabled' : ''}>Make a new password</button>${disabledHint(off)}`;
-    h += `<div class="small card" style="margin-top:8px"><b>In ${esc(nm)}</b>: Settings → Connect → + → Webhook. Tick <b>On Import</b> only, method POST, and paste:
-      <ul class="plain"><li>URL <code>${esc(location.origin + (a.webhook_path || ''))}</code></li><li>Username <code>${esc(a.webhook_username || '')}</code></li><li>Password ${pw}</li></ul>
-      <div class="mut">If ${esc(nm)} reaches this service by another address, use that one with the same path. ${esc(nm)}'s Test button should give an ok below.</div>${hintLine(a.last_hint)}</div>`;
+    const pw = fresh ? `<code class="nw">${esc(fresh)}</code> <span class="warn">copy it now</span>` : `set <button class="link" data-newsecret ${off ? 'disabled' : ''}>Make new</button>`;
+    h += `<p>In ${esc(nm)}: Settings, Connect, Webhook, "On Import", POST.</p>
+      <ul class="plain"><li>URL <code>${esc(location.origin + (a.webhook_path || ''))}</code></li><li>Username <code>${esc(a.webhook_username || '')}</code></li><li>Password ${pw}</li></ul>${hintLine(a.last_hint)}`;
   }
-  h += '</div>';
-  return h;
+  return h + `${a.id ? `<button class="link" data-addarr="${esc(kind)}" ${off ? 'disabled' : ''}>Connect another ${esc(nm)}</button>` : ''}</details><div class="acts">${a.id ? `<button class="link danger" data-arrdel ${off ? 'disabled' : ''}>Remove</button>` : `<button class="ghost" data-arrcancel>Cancel</button>`}<button data-arrsave ${off ? 'disabled' : ''}>${a.id ? 'Save' : 'Connect'}</button></div><div data-arrmsg role="status"></div>${a.id ? '</details>' : ''}${note}</div>`;
 }
 // The qBittorrent card: at most one.
 function qbitHTML(q, modes) {
-  const d = q || {auth: 'password', hold_while_seeding: true}, off = settingsOff();
-  return `<h3>qBittorrent</h3><div class="card" id="s-qbit">${q ? connRow('qBittorrent', q.last_check, q.url) : ''}<div class="small" id="qnote" role="status"></div><details class="connform" ${q && q.last_check && !q.last_check.ok ? 'open' : ''}><summary>${q ? 'Change qBittorrent' : 'Connect qBittorrent'}</summary>
-    <label for="qurl">qBittorrent Web UI address</label><input id="qurl" autocomplete="off" placeholder="http://qbittorrent:8080" value="${esc(d.url || '')}">
-    <label for="qauth">Sign-in</label><select id="qauth">${modes.map(m => `<option value="${esc(m)}" ${m === d.auth ? 'selected' : ''}>${esc(QAUTH[m] || m)}</option>`).join('')}</select>
+  const d = q || {auth: 'password', hold_while_seeding: true}, off = settingsOff(), bad = q && q.last_check && !q.last_check.ok;
+  return `<div id="s-qbit"><details class="connform" ${bad ? 'open' : ''}>${connRow('qBittorrent', q && q.last_check, q ? 'Change' : 'Connect')}
+    <label for="qurl">Address</label><input id="qurl" autocomplete="off" inputmode="url" placeholder="http://qbittorrent:8080" value="${esc(d.url || '')}">
     <div data-qauth="password"><label for="quser">Username</label><input id="quser" autocomplete="off" value="${esc(d.username || '')}">
-      ${fieldLabel('qpass', 'Password', q ? !!q.password_set : undefined)}<input id="qpass" type="password" autocomplete="new-password" placeholder="${q && q.password_set ? 'saved — leave empty to keep it' : 'paste it here'}"></div>
-    <div data-qauth="api_key">${fieldLabel('qkey', 'API key', q ? !!q.api_key_set : undefined, 'qBittorrent → Options → Web UI.')}<input id="qkey" type="password" autocomplete="new-password" placeholder="${q && q.api_key_set ? 'saved — leave empty to keep it' : 'paste it here'}"></div>
-    <div style="margin-top:10px"><label class="nw inl"><input type="checkbox" id="qhold" ${d.hold_while_seeding ? 'checked' : ''}> Hold while seeding</label></div>
-    <div class="mut small">On by default: a file qBittorrent still seeds keeps its original. If qBittorrent cannot be read, the answer is "not known", never "not seeding", and the links to the file on disk decide, as without qBittorrent.</div>
-    <div class="row" style="margin-top:12px"><button id="qsave" ${off ? 'disabled' : ''}>Test and save</button>${q ? `<button id="qdel" class="ghost" ${off ? 'disabled' : ''}>Remove</button>` : ''}${disabledHint(off)}</div><div id="qmsg" class="mut small" role="status"></div>
-    <div class="mut small" style="margin-top:8px">Read only: this service logs in and reads torrents and their files. It never pauses, deletes, rechecks or moves a torrent.</div></details></div>`;
+      <label for="qpass">Password</label><input id="qpass" type="password" autocomplete="new-password" placeholder="${q && q.password_set ? 'saved' : ''}"></div>
+    <div data-qauth="api_key"><label for="qkey">API key</label><input id="qkey" type="password" autocomplete="new-password" placeholder="${q && q.api_key_set ? 'saved' : ''}"></div>
+    <details class="small"><summary>More</summary><label for="qauth">Sign-in</label><select id="qauth">${modes.map(m => `<option value="${esc(m)}" ${m === d.auth ? 'selected' : ''}>${esc(QAUTH[m] || m)}</option>`).join('')}</select>
+    <label class="inl"><input type="checkbox" id="qhold" ${d.hold_while_seeding ? 'checked' : ''}> Keep originals while they seed</label></details>
+    <div class="acts">${q ? `<button id="qdel" class="link danger" ${off ? 'disabled' : ''}>Remove</button>` : ''}<button id="qsave" ${off ? 'disabled' : ''}>${q ? 'Save' : 'Connect'}</button></div><div id="qmsg" role="status"></div></details><div id="qnote" role="status"></div></div>`;
 }
 // A remove button asks once more before it removes.
-const armed = b => { if (b.dataset.armed) return true; b.dataset.armed = '1'; b.textContent = 'Remove — press again'; return false; };
+const armed = b => { if (b.dataset.armed) return true; b.dataset.armed = '1'; b.textContent = 'Really remove?'; return false; };
 function wireConnections(cv) {
   const box = $('#s-arr'); if (!box) return;
   // note is what happened, drawn on the card it is about (at), or above the cards.
   const redraw = (next, note, at) => {
     box.innerHTML = connectionsHTML(next); wireConnections(next);
-    const o = $('#s-connover'); if (o) o.innerHTML = connOverviewHTML(next);
     const m = (at && $(at)) || $('#connmsg'); if (!m || !note) return;
     m.className = 'banner ok small'; m.textContent = note; m.scrollIntoView({block: 'center'});
   };
@@ -4069,7 +3662,7 @@ function wireConnections(cv) {
     return true;
   };
   // The plain answer after "Test and save": what answered, and its version.
-  const answered = (nm, c) => c && c.ok ? `✓ Connected to ${nm}${c.version ? ' ' + c.version : ''}. Saved.` : `${nm} is saved.`;
+  const answered = (nm, c) => c && c.ok ? `✓ Connected to ${nm}${c.version ? ' ' + c.version : ''}` : `${nm} is saved.`;
   box.querySelectorAll('[data-addarr]').forEach(b => b.onclick = () => { S.arrAdding = b.dataset.addarr; redraw(cv); });
   box.querySelectorAll('[data-arr]').forEach(card => {
     const id = card.dataset.arr === 'new' ? '' : card.dataset.arr, kind = card.dataset.kind, f = n => card.querySelector(`[data-f="${n}"]`), msg = card.querySelector('[data-arrmsg]');
@@ -4100,8 +3693,6 @@ function wireConnections(cv) {
   };
   const qd = $('#qdel');
   if (qd) qd.onclick = () => { if (armed(qd)) put({qbittorrent: null}, $('#qmsg'), 'qBittorrent removed. Nothing was changed in it.'); };
-  const rt = $('#connretest');
-  if (rt) rt.onclick = async () => { rt.disabled = true; const m = $('#retestmsg'); m.className = 'mut small'; m.textContent = 'Testing…'; if (!await put({retest: true}, m, 'Every connection answered.')) rt.disabled = false; };
 }
 
 // Fixing: whether Jellyfin's dry run is asked, in the first run's words. Saved on its own; it takes effect
@@ -4131,18 +3722,18 @@ function wireForecast() {
 // the lossy one runs only per film you approve. Each says why it is as it is.
 function fixTypesHTML() {
   const fx = (S.health || {}).fixes || {};
-  return `<h3>Kinds of fix</h3><div class="card">` + Object.keys(FIXNAME).map(k => {
+  return `<details class="more" data-fold="kinds"><summary>Kinds of fix</summary><div class="card">` + Object.keys(FIXNAME).map(k => {
     const o = (fx.remedies_off || []).find(x => x.remedy === k), on = !!fx.on && !o;
     const why = !fx.on ? 'Not changed here: fixes are off on this server.'
       : o && k === 'srt_sidecar' && o.code === 'switched_off' ? 'Off. Set PLAYDOCARR_SRT_FIX=on in the container settings to turn it on.'
       : o ? 'Off: ' + esc(remOffWords(o)) + ' — a container setting; change it there and restart.'
       : k === 'hdr10plus_to_hdr10' ? 'On. Not changed here: PLAYDOCARR_HDR10PLUS_FIX=off in the container settings turns it off.'
       : k === 'remux_to_mkv' ? 'On. Not changed here: PLAYDOCARR_REMUX_FIX=off in the container settings turns it off.'
-      : k === 'add_eac3_track' ? 'On. Not changed here: PLAYDOCARR_AUDIO_FIX=off in the container settings turns it off. It also runs only in a library you approve for it (Libraries below); that approval covers every film in it.'
-      : k === 'srt_sidecar' ? 'On. Not changed here: PLAYDOCARR_SRT_FIX=off in the container settings, or leaving it unset, turns it off. It loses the subtitles\' styling, so for each film it runs only with your yes.'
+      : k === 'add_eac3_track' ? 'On. Not changed here: PLAYDOCARR_AUDIO_FIX=off in the container settings turns it off. It also needs your approval per library, in Libraries.'
+      : k === 'srt_sidecar' ? 'On. Not changed here: PLAYDOCARR_SRT_FIX=off in the container settings, or leaving it unset, turns it off. It loses the subtitles\' styling, so each film needs your yes.'
       : k === 'dv_p7_fel_to_p81' ? 'Not changed here: a lossy fix runs only for a film you approve on its plan, each with its own yes.' : 'Not changed here: always on while fixes are on.';
     return `<div style="margin-top:6px"><label class="nw inl"><input type="checkbox" disabled ${on ? 'checked' : ''}> ${esc(FIXNAME[k][0])}</label> ${disabledHint(why)}<div class="mut small">${esc(FIXNAME[k][1])}</div></div>`;
-  }).join('') + `</div>`;
+  }).join('') + `</div></details>`;
 }
 
 // Agents & access: what an agent may decide. A person's settings: the agent tools never offer them.
@@ -4153,8 +3744,8 @@ function agentSwitchesHTML(wv) {
     <div><label class="nw inl"><input type="checkbox" id="wkagent" ${w.agent_may_approve_lossy ? 'checked' : ''}> An AI agent may approve lossy fixes</label></div>
     <div class="mut small">Off by default.</div>
     <div style="margin-top:10px"><label class="nw inl"><input type="checkbox" id="wkagentundo" ${w.agent_may_undo ? 'checked' : ''}> An AI agent may undo one fix at a time</label></div>
-    <div class="mut small">On by default: an undo hides the copy and ${replaceOn() ? 'leaves the original in its place, or puts it back there' : 'leaves the original untouched'}, so a wrong one costs a re-run. No agent can undo a whole library.</div>
-    <div class="mut small">The agent tools never offer these switches; only a person sets them here or in the command line.</div>
+    <div class="mut small">On by default. No agent can undo a whole library.</div>
+    <div class="mut small">Only a person can change these switches.</div>
     <div class="row savebar">${saveButton('id="agsave"', 'Save what agents may do')}<span id="agmsg" class="mut small"></span></div></div>`;
 }
 function wireAgentSwitches(v) {
@@ -4182,7 +3773,7 @@ function autoPurgeHTML(ov) {
     return `<li><code>${esc(l.root)}</code> — ${o.auto_purge
       ? l.delete_waits ? purgeWaits(l) : `<span class="ok">on</span>, by your choice to replace originals${o.auto_purge_since ? ' (' + esc(when(o.auto_purge_since)) + ')' : ''}: what is eligible is deleted by the service itself while nothing plays`
       : '<span class="mut">off</span>: only a run you start below deletes anything'}</li>`;
-  }).join('')}</ul><div class="mut small">Changed only in Libraries, by the owner in person. An agent can never start or allow a purge.</div></div>`;
+  }).join('')}</ul><div class="mut small">Changed in Libraries by the owner; an agent can never start or allow a purge.</div></div>`;
 }
 async function drawCleanup(ov) {
   const box = $('#cleanup'); if (!box) return;
@@ -4198,7 +3789,7 @@ async function drawCleanup(ov) {
 // its rows come in one answer (GET /share/status?report=1), so they belong together. This page opens no
 // connection but to this service: the form is a link the person follows, carrying only the template, a
 // title, the profile id, the app and its version, without a Referer.
-const SHARE_QUESTION = 'Prepare shareable player results and remind me when they differ from the shipped profile? You review and post each report yourself.';
+const SHARE_QUESTION = 'Prepare shareable player results? You review and post each report yourself.';
 const SHARE_DOWNLOAD = "Downloading saves the report on this computer. Attaching it in GitHub uploads it at once, even if you close the form without posting, and anyone with the attachment's link can read it.";
 // The most characters the issue form's Report field takes; a longer report is attached as a file.
 const SHARE_FIELD_MAX = 65536;
@@ -4221,7 +3812,7 @@ async function drawSharing() {
   const off = settingsOff();
   let h = `<div><label class="inl"><input type="checkbox" id="shareon" ${st.prepare ? 'checked' : ''} ${off ? 'disabled' : ''}> ${esc(SHARE_QUESTION)}</label> ${disabledHint(off)}</div>
     ${off ? '' : `<div class="row"><button id="sharesave">Save</button><span id="sharemsg" class="mut small" role="status"></span></div>`}
-    <ul class="small">${SHARE_PRIVACY.map(p => `<li>${p}</li>`).join('')}</ul>`;
+    <details class="more small"><summary>What a report holds</summary><ul class="small">${SHARE_PRIVACY.map(p => `<li>${p}</li>`).join('')}</ul></details>`;
   if (!st.prepare) { box.innerHTML = h + `<div class="mut small">Off: no report is prepared.</div>`; wireSharing(); return; }
   if (st.report_error) { box.innerHTML = h + `<div class="bad small">No report to share: ${esc(st.report_error)}.</div>`; wireSharing(); return; }
   const text = JSON.stringify(st.report, null, 2), long = text.length > SHARE_FIELD_MAX, num = n => n.toLocaleString('en-US');
@@ -4268,7 +3859,7 @@ function wireSharing() {
 }
 
 // What the diagnostics file holds and what it never holds, in plain words.
-const DIAG_HELP = 'One file to attach when you report a problem: the version, which settings are set, the tools, the media server\'s kind and version, each library\'s probe and preset, counts, and the last 50 failures. Folder and file paths, addresses, keys, film titles and your device names are left out or replaced. Read it before you share it.';
+const DIAG_HELP = 'One file to attach when you report a problem. Paths, addresses, keys, film titles and device names are left out or replaced. Read it before you share it.';
 // System: the version, the tools found, what is on, the diagnostics file, and (advanced) the container settings read at start.
 function systemHTML(inst) {
   const hv = S.health || {}, an = hv.analysis || {}, fx = hv.fixes || {};
@@ -4293,7 +3884,7 @@ const fieldLabel = (id, text, isSet, hint) => `<div class="lbl"><label for="${id
 
 // ---- Notifications (inside Settings) ----------------------------------------------
 const SHAPE = {generic: 'Generic JSON (your own script, Home Assistant, n8n)', discord: 'Discord webhook', ntfy: 'ntfy', gotify: 'Gotify', apprise: 'Apprise API'};
-const KIND = {finding: 'Files that will not play directly (several at once become one digest)', job_done: 'File analysis finished, or a fixed copy is ready', job_failed: 'File analysis or a fix failed', purge: 'A retention purge you started ended (counts only, never a file name)', seeding: 'Copies waiting for seeding to end, and waits that ended — batched, at most one message an hour'};
+const KIND = {finding: 'Files that will not play directly', job_done: 'File analysis finished, or a fixed copy is ready', job_failed: 'File analysis or a fix failed', purge: 'A cleanup you started has ended', seeding: 'Copies waiting for seeding to end'};
 const TSRC = {saved: 'saved here', environment: 'from the container settings', none: 'not set'};
 function statusLine(st) {
   st = st || {};
@@ -4312,10 +3903,10 @@ const secretInput = (id, label, isSet, hint = '') => `${fieldLabel(id, label, is
 const disabledHint = (why) => why ? `<span class="mut small">${why}</span>` : '';
 function notifyHTML(ns, chats) {
   const w = ns.webhook || {}, t = ns.telegram || {}, ev = ns.events || [];
-  let h = `<h3>Notifications</h3><div class="mut small">Optional. Messages say which files will not play directly and how file analysis and fixes went. They carry titles only, unless you allow paths below, and never a key or a token.</div>`;
+  let h = `<h3>Notifications</h3><div class="mut small">Messages carry titles only, never a key or a token.</div>`;
   h += `<div class="card"><h3>What to send</h3>${(ns.event_kinds || []).map(k => `<div><label class="nw inl"><input type="checkbox" data-kind="${esc(k)}" ${ev.includes(k) ? 'checked' : ''}> ${esc(KIND[k] || k)}${k === 'seeding' && !replaceOn() ? ' (not sent in this version: copies never replace originals yet)' : ''}</label></div>`).join('')}
     <div style="margin-top:6px"><label class="nw inl"><input type="checkbox" id="npaths" ${ns.include_paths ? 'checked' : ''}> Include file paths, not only titles</label></div>
-    ${fieldLabel('nbase', 'Address of this page, for links in messages', undefined, 'Optional; without it messages carry no link. With it, every new decision that needs you is sent too, with a link to it.')}
+    ${fieldLabel('nbase', 'Address of this page, for links in messages', undefined, 'With it, every question that needs you is sent too.')}
     <input id="nbase" placeholder="https://dpd.example.org" autocomplete="off" value="${esc(ns.external_base_url || '')}">
     <details class="sect" ${w.enabled ? 'open' : ''}><summary><span class="chev" aria-hidden="true"></span><b>Webhook</b> <span class="small ${w.enabled ? 'ok' : 'mut'}">${w.enabled ? 'on' : 'off'}</span></summary>
     <div class="small">${statusLine(w.status)}</div>
@@ -4330,12 +3921,12 @@ function notifyHTML(ns, chats) {
     ${secretInput('whval', 'Extra header value', w.header_value_set)}
     <div class="row" style="margin-top:12px"><button class="ghost" data-test="webhook" ${w.enabled ? '' : 'disabled'}>Send a test</button>${disabledHint(w.enabled ? '' : 'Turn the webhook on and save first.')}<span class="mut small" data-testmsg="webhook"></span></div></details>`;
   const bot = t.bot || {};
-  h += `<details class="sect" ${t.enabled ? 'open' : ''}><summary><span class="chev" aria-hidden="true"></span><b>Telegram</b> <span class="small ${t.enabled ? 'ok' : 'mut'}">${t.enabled ? 'on' : 'off'}</span></summary>
+  h += `<details class="sect" id="s-telegram" ${t.enabled ? 'open' : ''}><summary><span class="chev" aria-hidden="true"></span><b>Telegram</b> <span class="small ${t.enabled ? 'ok' : 'mut'}">${t.enabled ? 'on' : 'off'}</span></summary>
     <div class="small">Delivery: ${statusLine(t.status)}</div>
     <div class="small">Bot: ${bot.running ? '<span class="ok">running</span>' : '<span class="mut">not running</span>'}${(bot.status || {}).last_error || (bot.status || {}).webhook_set || (bot.status || {}).conflict ? ' · ' + statusLine(bot.status) : ''}</div>
     <div style="margin-top:6px"><label class="nw inl"><input type="checkbox" id="ten" ${t.enabled ? 'checked' : ''}> Send to Telegram</label></div>
     ${secretInput('ttok', 'Bot token from @BotFather', t.token_set, 'Now: ' + esc(TSRC[t.token_source] || t.token_source) + '. One saved here wins over the container settings.')}
-    <div class="mut small" style="margin-top:8px">Only chats paired with a one-time code get messages. Make a code, open the link (or send <code>/start</code> and the code to the bot), and the chat appears below. The bot needs no open port: it asks Telegram for messages.</div>
+    <div class="mut small" style="margin-top:8px">Only chats paired with a one-time code get messages. Make a code, then open its link.</div>
     <div class="row" style="margin-top:10px"><button class="ghost" id="tpair" ${t.enabled && t.token_set ? '' : 'disabled'}>Make a pairing code</button>${disabledHint(t.enabled && t.token_set ? '' : 'Turn Telegram on, add the bot token and save first.')}<span id="tpairmsg" class="small"></span></div>
     <div class="small" style="margin-top:10px"><b>Paired chats</b>${chats.length ? chats.map(c => `<div class="row">chat ${esc(c.chat_id)} · since ${esc(when(c.paired_at))} <button class="ghost small" data-unpair="${esc(c.chat_id)}">Remove</button></div>`).join('') : ' <span class="mut">none yet</span>'}</div>
     <div class="row" style="margin-top:12px"><button class="ghost" data-test="telegram" ${t.enabled && chats.length ? '' : 'disabled'}>Send a test</button>${disabledHint(t.enabled && chats.length ? '' : 'Needs Telegram on and a paired chat.')}<span class="mut small" data-testmsg="telegram"></span></div></details>`;
@@ -4390,7 +3981,7 @@ const DAY = {mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'S
 const PRESET = {
   report_only: 'Report only — change nothing',
   side_by_side: 'Keep both — add the fixed copy next to the original',
-  replace_keep_seeding: 'Replace every film at once; seeding continues from the hidden original',
+  replace_keep_seeding: 'Replace at once; seeding continues from the hidden original',
   wait_for_one_link: 'Replace a film at once when it is not seeding, otherwise when seeding ends',
 };
 // Why a preset cannot act, in plain words; a reason the page has no words for is shown as the server says it.
@@ -4411,14 +4002,14 @@ function blackoutRow(b, i, days) {
 function workHTML(wv) {
   const w = wv.settings, st = wv.status || {}, c = w.lossless_consent || {};
   const zone = st.time_zone_name ? st.time_zone_name + (st.time_zone && st.time_zone !== st.time_zone_name ? ' (' + st.time_zone + ')' : '') : (st.time_zone || '');
-  let h = `<div class="mut small">When fixes may run and what they must leave free. File analysis does not wait for these hours. Times are the server's clock${zone ? ' (' + esc(zone) + ')' : ''}; set the TZ variable of the container to change its zone.</div>`;
+  let h = `<div class="mut small">Times are the server's clock${zone ? ' (' + esc(zone) + ')' : ''}; the container's TZ variable changes it.</div>`;
   const now = st.open ? '<span class="ok">open now</span>' : `<span class="mut">closed — ${esc(st.reason)}${st.next_open ? '; opens ' + esc(when(st.next_open)) : ''}</span>`;
   const clock = `<div class="small" id="wkclock">Fix hours ${esc(w.window_start)}–${esc(w.window_end)}${st.server_clock ? ', server time now ' + esc(st.server_clock) + (zone ? ' ' + esc(zone) : '') : ''}</div>`;
   h += `<div class="card"><h3>Fix hours</h3>${clock}<div class="small">${now}${wv.saved ? '' : ' · <span class="mut">defaults, not saved yet</span>'}</div>
     <div class="row"><span><label for="wkstart">From</label><input id="wkstart" type="time" value="${esc(w.window_start)}"></span>
     <span><label for="wkend">To</label><input id="wkend" type="time" value="${esc(w.window_end)}"></span></div>
-    <div class="mut small" style="margin-top:6px">The hours may cross midnight (22:00 to 06:00). Fixes also wait while someone is watching.</div>
-    <h3 style="margin-top:16px">Breaks</h3><div class="mut small">No fix starts inside a break, even within the hours. A break that crosses midnight belongs to the day it starts on.</div>
+    <div class="mut small" style="margin-top:6px">Fixes also wait while someone is watching.</div>
+    <h3 style="margin-top:16px">Breaks</h3><div class="mut small">No fix starts inside a break.</div>
     <div id="bolist"></div><button class="ghost" id="boadd">Add a break</button>
     <h3 style="margin-top:16px">Limits</h3>
     <label for="wklimit">Rewrite at most, per night (GB)</label><input id="wklimit" type="number" min="1" step="any" value="${gbIn(w.nightly_rewrite_limit_bytes)}">
@@ -4428,7 +4019,7 @@ function workHTML(wv) {
     <div><label class="nw inl"><input type="checkbox" id="wkconsent" ${c.granted ? 'checked' : ''}> Lossless fixes may run without asking me each time</label></div>
     <div class="mut small">${c.granted ? 'Given ' + esc(when(c.at)) + '.' : 'Not given: every lossless fix waits for your approval.'} Lossy fixes always ask.</div>
     <label for="wknote">Note <span class="mut">(optional, for yourself)</span></label><input id="wknote" maxlength="200" autocomplete="off" value="${esc(c.note)}">
-    <div class="mut small">The consent means: a fix that loses nothing may add a checked copy next to an original during these hours, in a library that allows copies, without asking each time. The agent tools never offer it; only a person gives it, here or in the command line.</div>
+    <div class="mut small">Only a person can give this consent, never an agent.</div>
     <div class="row savebar">${saveButton('id="wksave"', 'Save fixing')}<span id="wkmsg" class="mut small"></span></div></div>`;
   return h;
 }
@@ -4468,14 +4059,14 @@ function probeHTML(l) {
   if (!p) copies = '<span class="mut">not checked yet</span>';
   else if (p.error) copies = `<span class="warn">could not be checked</span> <span class="mut">(${esc(p.error)})</span>`;
   else if (sbs.filesystem_supports) copies = '<span class="ok">supported on this filesystem</span>';
-  else copies = '<span class="bad">not supported on this filesystem</span> <span class="mut">(it refused both safe ways to add a file without overwriting one: a rename that cannot replace, and a link)</span>';
+  else copies = '<span class="bad">not supported on this filesystem</span>';
   const rep = (l.allowed_presets || []).find(a => a.preset === 'replace_keep_seeding') || {};
   const replacing = !replaceOn() ? '<span class="mut">not offered in this version</span>' : !p || p.error ? '<span class="mut">not known yet</span>'
     : rep.filesystem_supports ? `<span class="ok">supported on this filesystem</span>${l.member_disk ? ' <span class="mut">(through the pool\'s disk, see below)</span>' : ''}`
-    : '<span class="warn">not supported on this filesystem</span> <span class="mut">(it refused to swap two files safely)</span>';
+    : '<span class="warn">not supported on this filesystem</span>';
   return `<div class="probe small"><div><b>Copies next to originals:</b> ${copies}</div>
     <div><b>Replacing originals:</b> ${replacing}</div>
-    <div class="mut">${c.fs_type ? 'Filesystem: ' + esc(c.fs_type) + ' (for information; only the trial decides) · ' : ''}${p ? 'Checked ' + esc(when(p.probed_at)) : 'Checked at start-up and on request'}
+    <div class="mut">${c.fs_type ? esc(c.fs_type) + ' · ' : ''}${p ? 'Checked ' + esc(when(p.probed_at)) : 'Checked at start-up and on request'}
     · <button class="ghost small" data-probe="${esc(l.root)}">Check again</button> <span data-probemsg="${esc(l.root)}"></span></div></div>`;
 }
 // The originals choice of one library (decision 2026-12-07; GET/PUT /settings/originals/{root}): keep
@@ -4490,38 +4081,36 @@ const REPLACE_LATER = 'Coming in a later version. For now a fix adds a checked c
 // read-only under Show advanced): opts.report adds "Report only" as a third answer, and opts.kbOff
 // is why keep both cannot be chosen here (its filesystem refused it), '' when it can. The first
 // run (opts.first) asks only keep both or replace, with nothing preselected; "Not now" there is the third answer.
-function originalsChoiceHTML(o, sugg, opts = {}) {
+function originalsChoiceHTML(o, sugg, whyNotBoth = '') {
   if (!o) return '';
   const id = esc(o.id), c = o.originals || {}, days = c.keep_original_days ?? 14, offer = (sugg && sugg.length ? sugg : KEEPDAYS);
-  const rOff = o.replace_enabled ? '' : REPLACE_LATER, kbOff = c.choice === 'keep_both' ? '' : opts.kbOff || '';
+  const rOff = o.replace_enabled ? '' : REPLACE_LATER, kbOff = c.choice === 'keep_both' ? '' : whyNotBoth;
   // The first run preselects nothing until the library has an answer: every part of it is the person's own.
-  const fresh = !!opts.first && c.choice === 'report_only', custom = !fresh && !offer.includes(days), later = opts.first ? ' This answer starts nothing yet.' : '';
-  o = Object.assign({}, o, {fresh});
-  const dayBox = n => `<label class="nw inl"><input type="radio" name="od${id}" value="${n}" ${!fresh && !custom && days === n ? 'checked' : ''}> ${n === 0 ? 'delete at once' : plural(n, 'day')}</label>`;
+  const custom = !offer.includes(days);
+  const dayBox = n => `<label class="nw inl"><input type="radio" name="od${id}" value="${n}" ${!custom && days === n ? 'checked' : ''}> ${n === 0 ? 'delete at once' : plural(n, 'day')}</label>`;
   return `<fieldset class="orig" data-olib="${id}"><legend>What happens to the original of a fixed film</legend>
-    ${c.choice === 'report_only' && !opts.report && !opts.first ? '<div class="mut small">This library only reports now. Saving a choice says what happens to an original; it starts nothing by itself.</div>' : ''}
-    ${opts.report ? `<div><label class="nw inl"><input type="radio" name="oc${id}" value="report_only" ${c.choice === 'report_only' ? 'checked' : ''}> Report only</label> <div class="mut small">find and explain, change nothing in this library</div></div>` : ''}
-    <div><label class="nw inl"><input type="radio" name="oc${id}" value="keep_both" ${c.choice === 'keep_both' ? 'checked' : ''} ${kbOff ? 'disabled' : ''}> Keep both</label> <div class="mut small">the original and the checked copy side by side: twice the space, nothing is deleted${later ? '.' + later : ''}</div> ${disabledHint(kbOff)}</div>
-    <div><label class="nw inl"><input type="radio" name="oc${id}" value="replace" ${c.choice === 'replace' ? 'checked' : ''} ${rOff ? 'disabled' : ''}> Replace the original with the copy</label> ${disabledHint(rOff)}${later ? `<div class="mut small">the copy takes the original's place; the original is kept as long as you say, then deleted.${later}</div>` : ''}</div>
+    <div><label class="nw inl"><input type="radio" name="oc${id}" value="report_only" ${c.choice === 'report_only' ? 'checked' : ''}> Report only</label> <div class="mut small">nothing in this library changes</div></div>
+    <div><label class="nw inl"><input type="radio" name="oc${id}" value="keep_both" ${c.choice === 'keep_both' ? 'checked' : ''} ${kbOff ? 'disabled' : ''}> Keep both</label> <div class="mut small">twice the space, nothing is deleted</div> ${disabledHint(kbOff)}</div>
+    <div><label class="nw inl"><input type="radio" name="oc${id}" value="replace" ${c.choice === 'replace' ? 'checked' : ''} ${rOff ? 'disabled' : ''}> Replace the original with the copy</label> ${disabledHint(rOff)}</div>
     <div class="${c.choice === 'replace' ? '' : 'hide'}" data-okeep>${torrentQuestionHTML(o)}
       ${replaceWaysHTML(o)}
-      ${opts.report ? '' : memberDiskHTML({settings: o, member_disk: o.member_disk, root: o.root}, o.replace_enabled)}
+      ${memberDiskHTML({settings: o, member_disk: o.member_disk, root: o.root}, o.replace_enabled)}
       <div class="small" style="margin-top:6px">Keep the original for undo:</div>
       <div class="row small">${offer.map(dayBox).join('')}<label class="nw inl"><input type="radio" name="od${id}" value="custom" ${custom ? 'checked' : ''}> <input type="number" min="1" max="36500" step="1" data-odays value="${custom ? esc(days) : ''}" aria-label="Days to keep the original" style="width:6rem"> days</label></div>
-      <div class="small">${opts.first ? '<b>Nothing is deleted yet:</b> this answer counts only once you allow the test fixes. ' : ''}${heldPurgeOn() ? 'By choosing replace you agree that the service deletes the original by itself, without asking again, once this time is up and the copy has played directly on your device with nobody reporting a problem. Until then it stays and takes its space. A film still seeding keeps its original until seeding ends. A deleted original cannot come back.' : 'In this version the service does not delete a replaced original by itself, even when this time is up: it stays hidden beside the film and takes its space. By choosing replace you agree that a later version may delete it then, while nothing plays; a deleted original cannot come back.'}</div></div>
+      <div class="small">${heldPurgeOn() ? 'By choosing replace you agree that the service deletes the original by itself, without asking again, once this time is up, the copy has played directly on your device and seeding has ended. A deleted original cannot come back.' : 'This version does not delete a replaced original by itself. By choosing replace you agree that a later version may, once this time is up; a deleted original cannot come back.'}</div></div>
     <div class="row" style="margin-top:8px">${saveButton(`data-osave="${id}"`, 'Save this choice')}<span class="mut small" data-omsg="${id}"></span></div></fieldset>`;
 }
 // The two ways to replace (owner decision 2026-12-22), and how many films waiting for a fix each concerns: the
 // counts are read when Replace is picked, because they ask qBittorrent and the disk about every film.
 const REPLACE_WAYS = [
-  ['per_film', 'Films that are not seeding are replaced at once; a film still seeding gets a copy beside it and is replaced when seeding ends', true],
-  ['at_once', 'Replace every film at once; seeding continues from the hidden original', false],
+  ['per_film', 'Replace when seeding ends; until then the copy sits beside the film', true],
+  ['at_once', 'Replace at once; seeding continues from the hidden original', false],
 ];
 function replaceWaysHTML(o) {
-  const id = esc(o.id), now = o.fresh ? '' : (o.originals || {}).replace_when || 'per_film';
+  const id = esc(o.id), now = (o.originals || {}).replace_when || 'per_film';
   return `<div class="small" style="margin-top:6px">When to replace:</div>
       ${REPLACE_WAYS.map(([w, text, rec]) => `<div class="small"><label class="inl"><input type="radio" name="ow${id}" value="${w}" ${now === w ? 'checked' : ''}> ${text}${rec ? ' <b>(recommended)</b>' : ''}</label></div>`).join('')}
-      <div class="mut small" style="margin-top:6px">Seeding has ended when the torrent is stopped or removed. The service learns that from qBittorrent, for a film that Radarr or Sonarr imported (<a href="#/settings?a=s-connections">Settings → Connections</a>). Without them it waits until the file is gone from your download folder.</div>
+      <div class="mut small" style="margin-top:6px">Seeding has ended when the torrent is stopped or removed. Without <a href="#/settings?a=s-connections">qBittorrent connected</a>, it is when the file is gone from your download folder.</div>
       <div class="mut small" data-oseed role="status" style="white-space:pre-line;margin-top:6px"></div>`;
 }
 // What the counts mean for the space, with no promise that a film never takes twice its space: a replaced original is
@@ -4549,7 +4138,7 @@ function torrentQuestionHTML(o) {
   const id = esc(o.id), sp = o.shared_path === true ? 'yes' : o.shared_path === false ? 'no' : '';
   return `<label for="ps${id}">Does a torrent client seed straight from these files?</label><select id="ps${id}" data-f="shared_path">
         <option value="" ${sp === '' ? 'selected' : ''}>Not answered</option><option value="yes" ${sp === 'yes' ? 'selected' : ''}>Yes</option><option value="no" ${sp === 'no' ? 'selected' : ''}>No</option></select>
-      <div class="mut small">“No” when Radarr or Sonarr copies or hard-links finished downloads into this library, or when you do not use torrents. “Yes” when the torrent client downloads right into this folder.</div>`;
+      <div class="mut small">“Yes” only when the torrent client downloads right into this folder.</div>`;
 }
 // after() runs once a choice is saved: Settings draws itself again; the first run moves on.
 function wireOriginalsChoice(v, after = async () => { await screens.settings(v); $('#s-libraries').scrollIntoView(); }) {
@@ -4597,7 +4186,7 @@ function wireOriginalsChoice(v, after = async () => { await screens.settings(v);
 function placementHTML(pv, ov) {
   const libs = pv.libraries || [], origs = {};
   for (const o of (ov || {}).libraries || []) origs[o.id] = o;
-  let h = `<h2>Libraries</h2><div class="mut small">What each library does with a file that needs a fix, and what happens to the original. ${replaceOn() ? 'A fix makes a verified copy: next to the original (<b>keep both</b>), or in its place (<b>replace</b>).' : 'In this version a fix only adds a verified copy next to the original (<b>keep both</b>); replacing originals is not offered yet.'} Each library folder is checked with a harmless trial in a temporary folder.</div>`;
+  let h = `<h2>Libraries</h2><p class="mut">${replaceOn() ? 'Give one folder its own answer.' : 'Replacing originals is not offered in this version.'}</p>`;
   if (!libs.length) return h + `<div class="card mut small">No library folders are set, so there is nothing to place. <a href="#/help?a=h-libraries">How to set them →</a></div>`;
   for (const l of libs) {
     const s = l.settings;
@@ -4607,18 +4196,17 @@ function placementHTML(pv, ov) {
     const kbOff = sbs.filesystem_supports === false && !sbs.allowed ? esc(presetWhy(sbs.reason)) : '';
     h += `<div class="card" data-lib="${esc(l.id)}"><h3><code>${esc(l.root)}</code></h3>${l.saved ? '' : '<div class="mut small">Defaults, not saved yet.</div>'}
       ${probeHTML(l)}
-      ${originalsChoiceHTML(origs[l.id], (ov || {}).suggested_keep_days, {report: true, kbOff})}
+      ${originalsChoiceHTML(origs[l.id], (ov || {}).suggested_keep_days, kbOff)}
       ${cur && !cur.allowed && s.preset !== 'report_only' ? `<div class="small warn">The saved choice cannot act here: ${esc(presetWhy(cur.reason).replace(/^not available: /, ''))}.</div>` : ''}
       ${l.placement_note ? `<div class="small warn">${esc(cap1(l.placement_note))}.</div>` : ''}
-      ${presetReadOnlyHTML(l, pv.presets || [], allow)}
+      <details class="more" data-fold="lib-${esc(l.id)}"><summary>More for this folder</summary>${presetReadOnlyHTML(l, pv.presets || [], allow)}
       ${retentionHTML(l)}
       ${audioApprovalHTML(l)}
-      ${memberDiskHTML(l, pv.replace_enabled)}
       <label for="pf${esc(l.id)}">Free space that must remain after a fix (GB)</label><input id="pf${esc(l.id)}" type="number" min="0" step="any" data-f="floor_bytes" value="${gbIn(s.floor_bytes)}">
       <label for="pl${esc(l.id)}">Name suffix of a side-by-side copy</label><input id="pl${esc(l.id)}" maxlength="40" autocomplete="off" data-f="label" value="${esc(s.label)}">
       <details class="sect adv"><summary><span class="chev" aria-hidden="true"></span>For replacing originals${replaceOn() ? '' : ' <span class="mut small">(not offered in this version)</span>'}</summary>
       <div style="margin-top:10px"><label class="nw inl"><input type="checkbox" data-f="hold_while_linked" ${s.hold_while_linked ? 'checked' : ''}> Keep a replaced original while anything else still links it</label></div></details>
-      <div class="row savebar">${saveButton(`data-psave="${esc(l.id)}"`, 'Save this library')}<span class="mut small" data-pmsg="${esc(l.id)}"></span></div></div>`;
+      <div class="row savebar">${saveButton(`data-psave="${esc(l.id)}"`, 'Save this library')}<span class="mut small" data-pmsg="${esc(l.id)}"></span></div></details></div>`;
   }
   return h;
 }
@@ -4642,7 +4230,7 @@ function retentionHTML(l) {
   if (isReplacePreset(s.preset))
     return `<div class="small" style="margin-top:10px">Undone and left-over copies${heldPurgeOn() ? ', and a replaced original,' : ''} are deleted after ${d === 0 ? 'no wait' : plural(d, 'day')}: the keep time chosen above.${heldPurgeOn() ? '' : ' A replaced original stays: this version does not delete one by itself.'}</div>${auto}`;
   return `<label for="pr${id}">Undone and left-over copies are deleted after (days)</label><input id="pr${id}" type="number" min="0" max="36500" step="1" data-f="retention_days" value="${esc(d)}">
-    <div class="mut small">By a purge you start in <a href="#/settings?a=s-cleanup" data-jump="s-cleanup">Cleanup</a>, or by itself where you allowed it; never sooner. 0 = no wait: it may go at the first quiet moment after the copy is verified and published (or the undo is done).</div>
+    <div class="mut small">Never sooner; 0 means at the first quiet moment. <a href="#/settings?a=s-cleanup" data-jump="s-cleanup">Cleanup →</a></div>
     ${auto}`;
 }
 // The library's approval of added audio tracks: the owner's own switch, saved with the library. It is
@@ -4655,7 +4243,7 @@ function audioApprovalHTML(l) {
     : o ? 'Adding audio tracks is off on this server: ' + esc(remOffWords(o)) + '.' : '');
   const since = s.add_audio_tracks && s.add_audio_tracks_since ? ' You approved it on ' + esc(when(s.add_audio_tracks_since)) + '.' : '';
   return `<div style="margin-top:10px"><label class="nw inl"><input type="checkbox" data-f="add_audio_tracks" ${s.add_audio_tracks ? 'checked' : ''} ${why ? 'disabled' : ''}> Add compatible audio tracks</label> ${disabledHint(why)}
-    <div class="mut small">A film in this library whose only problem is its DTS or TrueHD sound may get a copy with one E-AC-3 track added beside every original stream, set as the default; the original track stays. This is your approval for every film in the library; a plan does not ask again for each.${since} <a href="#/help?a=h-audio">More →</a></div></div>`;
+    <div class="mut small">Adds one E-AC-3 track to films whose only problem is DTS or TrueHD sound; the original track stays. This approves every film in the library.${since} <a href="#/help?a=h-audio">More →</a></div></div>`;
 }
 // The owner's opt-in to replace through the pool's disk that holds the file: only where the check found a pool
 // (member_disk), with the server's own list of what to know beside it. It can always be turned off; a box that
@@ -4666,9 +4254,9 @@ function memberDiskHTML(l, replaceOn) {
   const on = s.member_disk_replace, why = settingsOff() || (!m.available && !on ? 'Not possible here: ' + esc(m.reason || '') + '.' : '');
   const since = on && s.member_disk_replace_since ? ' You turned it on ' + esc(when(s.member_disk_replace_since)) + '.' : '';
   return `<div style="margin-top:10px"><label class="nw inl"><input type="checkbox" data-f="member_disk_replace" ${on ? 'checked' : ''} ${why ? 'disabled' : ''}> Replace through the pool's disk</label> ${disabledHint(why)}${l.root && !m.available && !settingsOff() ? ` <button class="ghost small" type="button" data-mprobe="${esc(l.root)}">Check again</button> <span class="small" role="status"></span>` : ''}
-    <div class="mut small">This library is on a mergerfs pool, which cannot swap two files itself. With this on, a fix that replaces an original does it on the disk that holds the film; off, the copy goes next to the original.${replaceOn ? '' : ' Replacing originals is not offered in this version, so it changes nothing yet.'}${since}</div>
+    <div class="mut small">A mergerfs pool cannot swap two files itself; this does it on the disk that holds the film.${replaceOn ? '' : ' Replacing originals is not offered in this version, so it changes nothing yet.'}${since}</div>
     ${on && !m.available ? `<div class="small warn">It cannot act now: ${esc(m.reason || '')}.</div>` : ''}
-    ${m.available || on ? `<div class="small">What to know about it:</div><ul class="plain small">${(m.caveats || []).map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}</div>`;
+    ${m.available || on ? `<details class="more small"><summary>What to know</summary><ul class="plain small">${(m.caveats || []).map(c => `<li>${esc(c)}</li>`).join('')}</ul></details>` : ''}</div>`;
 }
 function wirePlacement(v) {
   document.querySelectorAll('button[data-psave]').forEach(b => b.onclick = async () => {
@@ -4683,7 +4271,6 @@ function wirePlacement(v) {
     };
     if (f('retention_days')) body.retention_days = Math.round(+f('retention_days').value);
     const au = f('add_audio_tracks'); if (au && !au.disabled) body.add_audio_tracks = au.checked;
-    const md = f('member_disk_replace'); if (md && !md.disabled) body.member_disk_replace = md.checked;
     b.disabled = true; msg.className = 'mut small'; msg.textContent = 'Saving…';
     try { await api('/settings/placement/' + encodeURIComponent(id), {method: 'PUT', json: body}); await screens.settings(v); $('#s-libraries').scrollIntoView(); }
     catch (e) { msg.className = 'bad small'; msg.textContent = e.message; b.disabled = false; }
@@ -4820,21 +4407,21 @@ async function drawAccess(secret) {
 // Settings → System.
 screens.help = async v => {
   const hv = S.health || {};
-  let h = `<h1>Help</h1><p class="sub">What the labels mean, and how to set up what is off.</p><div class="card"><h3>What the labels mean</h3><table class="tbl">`;
+  let h = `<h1>Help</h1><details class="group"><summary>What the labels mean</summary><div class="gbody"><table class="tbl">`;
   for (const k of Object.keys(VERDICT)) h += `<tr><td class="v ${VERDICT[k][0]}">${VERDICT[k][1]}</td><td class="small">${VERDICT[k][2]}</td></tr>`;
   for (const k of Object.keys(REMEDY)) h += `<tr><td><span class="tag ${REMEDY[k][0]}">${REMEDY[k][1]}</span></td><td class="small">${REMEDY[k][2]}</td></tr>`;
-  h += `</table></div>`;
-  h += `<div class="card"><h3>Where the device knowledge comes from</h3><ol class="small">
+  h += `</table></div></details>`;
+  h += `<details class="group"><summary>Where the device knowledge comes from</summary><div class="gbody"><ol class="small">
     <li><b>Observed</b> — the media server reported how a file was delivered to your device. Strongest.</li>
     <li><b>The app's own report</b> — what the app told the media server it can play. Used for an early forecast once you confirm the player is yours and opens films itself (Devices).</li>
     <li><b>Curated profile</b> — a file with its source and a verified flag.</li></ol>
-    <div class="small mut">Two sources that disagree make the answer "Not known yet", and that never changes a file.</div></div>`;
-  h += `<div class="card" id="h-hdr10plus-blind"><h3>HDR10+ on Emby</h3><div class="small">Emby does not tell HDR10+ from HDR10, so files that only fail because of HDR10+ are not found. Jellyfin and Plex tell them apart.</div></div>`;
-  h += `<div class="card" id="h-analysis"><h3>Turning on file analysis</h3><div class="small">It needs <code>ffmpeg</code> and <code>dovi_tool</code> (both are in the official container image; elsewhere point <code>PLAYDOCARR_FFMPEG</code> and <code>PLAYDOCARR_DOVI_TOOL</code> at them) and the library folders in <code>PLAYDOCARR_LIBRARY_ROOTS</code>, mounted read-only. If the media server sees the files under other paths, set <code>PLAYDOCARR_PATH_MAP</code>. <code>PLAYDOCARR_ANALYSE=off</code> turns it off. Now: <b>${esc(offWords((hv.analysis || {}).off, AOFF) || 'it is on')}</b>.</div></div>`;
-  h += `<div class="card" id="h-fixes"><h3>Turning on fixes, or a file is skipped</h3><div class="small">${replaceOn() ? 'A fix makes a new copy in the film\'s folder, so it needs:' : 'A fix adds a new copy next to the original, so it needs:'}
+    <div class="small mut">Two sources that disagree make the answer "Not known yet", and that never changes a file.</div></div></details>`;
+  h += `<details class="group" id="h-hdr10plus-blind"><summary>HDR10+ on Emby</summary><div class="gbody"><div class="small">Emby does not tell HDR10+ from HDR10, so files that only fail because of HDR10+ are not found. Jellyfin and Plex tell them apart.</div></div></details>`;
+  h += `<details class="group" id="h-analysis"><summary>Turning on file analysis</summary><div class="gbody"><div class="small">It needs <code>ffmpeg</code> and <code>dovi_tool</code> (both are in the official container image; elsewhere point <code>PLAYDOCARR_FFMPEG</code> and <code>PLAYDOCARR_DOVI_TOOL</code> at them) and the library folders in <code>PLAYDOCARR_LIBRARY_ROOTS</code>, mounted read-only. If the media server sees the files under other paths, set <code>PLAYDOCARR_PATH_MAP</code>. The service's user needs the right to read those folders. <code>PLAYDOCARR_ANALYSE=off</code> turns it off. Now: <b>${esc(offWords((hv.analysis || {}).off, AOFF) || 'it is on')}</b>.</div></div></details>`;
+  h += `<details class="group" id="h-fixes"><summary>Turning on fixes, or a file is skipped</summary><div class="gbody"><div class="small">${replaceOn() ? 'A fix makes a new copy in the film\'s folder, so it needs:' : 'A fix adds a new copy next to the original, so it needs:'}
     <ol><li><code>mkvmerge</code> and <code>mkvpropedit</code> besides <code>ffmpeg</code> and <code>dovi_tool</code> (all are in the official image; elsewhere <code>PLAYDOCARR_MKVMERGE</code> and <code>PLAYDOCARR_MKVPROPEDIT</code>);</li>
     <li>the library folder mounted <b>read-write</b> for that library (read-only is enough for file analysis);</li>
-    <li>the one-time lossless consent: Settings → Fixing;</li><li>that library set to <b>Keep both</b>${replaceOn() ? ' or <b>Replace</b>' : ''} (what happens to the original), on a filesystem that supports it: Settings → Libraries.</li></ol>
+    <li>the one-time lossless consent: Settings → Schedule & storage;</li><li>that library set to <b>Keep both</b>${replaceOn() ? ' or <b>Replace</b>' : ''} (what happens to the original), on a filesystem that supports it: Settings → Libraries.</li></ol>
     Every fix goes through a plan for one device: from the report, or from films you pick on the Library screen. A plan tests one film of each kind of fix first; play that copy on the device and say whether it played directly. When it did, the rest of that kind runs; when it did not, only that kind stops, and you are offered to undo the copy. A kind your device already confirmed needs no test. Fixes run one file at a time during your fix hours while nothing plays. A lossy film (full enhancement layer) waits on its plan for its own yes. An agent proposes plans too; what it may not approve waits for you under Needs you on Home.
     <code>PLAYDOCARR_FIX=off</code> turns fixes off. Now: <b>${esc(offWords((hv.fixes || {}).off, FOFF) || 'they are on')}</b>.
     <p><b>${esc(FIXNAME.hdr10plus_to_hdr10[0])}</b> — for a device that plays HDR10 but not HDR10+. ${esc(FIXNAME.hdr10plus_to_hdr10[1])} The device then plays the copy directly as HDR10, with the static metadata, without the scene-by-scene HDR10+ hints it cannot use. File analysis first confirms the file carries HDR10+.
@@ -4844,16 +4431,16 @@ screens.help = async v => {
     <p id="h-audio"><b>${esc(FIXNAME.add_eac3_track[0])}</b> — for a device that plays a Matroska film's picture but not its DTS or TrueHD sound, and plays E-AC-3. The copy keeps every original stream unchanged, bit for bit, and adds one E-AC-3 track made from the original sound track; nothing is removed, and the original file stays beside the copy. The new track becomes the default one, so the device picks it by itself; the original track stays in the copy and can still be chosen in the player. Before the copy is offered it is checked against the original: every original stream bit for bit, the timelines, tracks, chapters and duration, the new track's format, start and end, and its sound at five points (as loud as the original, in step with it, silent where it is silent) and decoded pictures at five points. A film whose sound track the fix cannot work from is refused before anything is written; a copy that fails any check is deleted and never offered. It is always written beside the original, never in its place, whatever the library's originals choice. Because the new track is newly encoded, the fix runs only in a library you approve for it (<a href="#/settings?a=s-libraries">Settings → Libraries</a>, "Add compatible audio tracks"); that approval covers every film in the library, and no film needs a yes of its own.
     This fix is on by default; <code>PLAYDOCARR_AUDIO_FIX=off</code> turns it off. It writes nothing until you approve a library for added tracks (Settings → Libraries), and that approval is off by default. Now: <b>${esc(!(hv.fixes || {}).on ? 'fixes are off' : (hv.fixes.remedies_off || []).filter(o => o.remedy === 'add_eac3_track').map(remOffWords).join('; ') || 'it is on')}</b>.</p>
     <p id="h-srt"><b>${esc(FIXNAME.srt_sidecar[0])}</b> — for a device whose app shows styled (ASS/SSA) subtitles only by burning them into the picture, so turning them on makes the media server convert the whole video. An SRT file made from the subtitle track a playback had on, else the one you picked, else the one the film shows by default, is written beside the film as <code>&lt;film name&gt;.&lt;language&gt;.srt</code> (<code>.forced</code> before <code>.srt</code> for a forced track), which Jellyfin, Emby and Plex list as a subtitle of that film; the device then shows it without converting the video. The film itself is not touched. The SRT keeps the text and timing of every line; the styling is lost (positions, fonts, colours, karaoke effects), so each film needs your yes on its plan. Before the file is offered it is checked against the track: every line that shows words has its cue, each within 1 ms of the line's start and end, with the same words. When nothing says which of several tracks is turned on, the film is only reported, and its row on the Library page lists the tracks: pick yours there. The pick is for that very file and is dropped when the file changes. Plex does not say why it converts a film, so there neither the playback's track nor a pick applies: the SRT is made only from the track the film shows by default. A track the check cannot prove (a film whose timeline does not start at zero, drawings, hard spaces or comments the conversion would show as text) is refused; a file that fails any check is deleted and never offered. An SRT already there under that name is never written over. Undo hides the file again, and the retention purge removes it like any undone copy.
-    This fix is off by default (it loses the subtitles' styling); <code>PLAYDOCARR_SRT_FIX=on</code> turns it on. Now: <b>${esc(!(hv.fixes || {}).on ? 'fixes are off' : (hv.fixes.remedies_off || []).filter(o => o.remedy === 'srt_sidecar').map(remOffWords).join('; ') || 'it is on')}</b>.</p></div></div>`;
-  h += `<div class="card" id="h-libraries"><h3>Library folders</h3><div class="small">Set them in <code>PLAYDOCARR_LIBRARY_ROOTS</code> (separated by <code>:</code>). At start, and when you press Check again, each folder gets a harmless trial in a temporary subfolder: can a file be added there without any chance of overwriting another? Only that trial decides whether copies are offered; the filesystem name is shown for information. Temporary files go to <code>PLAYDOCARR_SCRATCH_DIR</code>.</div></div>`;
-  h += `<div class="card" id="h-watch"><h3>Playback watching</h3><div class="small">While the service runs it asks the media server what is playing and how (directly or converted). That is the strongest evidence it has. For a test copy it notes what played on the device and asks you once; it never answers a test for you. <code>PLAYDOCARR_WATCH_PLAYBACK=off</code> turns it off.</div></div>`;
-  h += `<div class="card" id="h-arr"><h3>Radarr, Sonarr and qBittorrent</h3><div class="small">All three are optional; set them in <a href="#/settings?a=s-arr">Settings → Connections</a>. Each is tested before it is saved, and its key or password is never shown again.
+    This fix is off by default (it loses the subtitles' styling); <code>PLAYDOCARR_SRT_FIX=on</code> turns it on. Now: <b>${esc(!(hv.fixes || {}).on ? 'fixes are off' : (hv.fixes.remedies_off || []).filter(o => o.remedy === 'srt_sidecar').map(remOffWords).join('; ') || 'it is on')}</b>.</p></div></div></details>`;
+  h += `<details class="group" id="h-libraries"><summary>Library folders</summary><div class="gbody"><div class="small">Set them in <code>PLAYDOCARR_LIBRARY_ROOTS</code> (separated by <code>:</code>). At start, and when you press Check again, each folder gets a harmless trial in a temporary subfolder: can a file be added there without any chance of overwriting another? Only that trial decides whether copies are offered; the filesystem name is shown for information. Temporary files go to <code>PLAYDOCARR_SCRATCH_DIR</code>.</div></div></details>`;
+  h += `<details class="group" id="h-watch"><summary>Playback watching</summary><div class="gbody"><div class="small">While the service runs it asks the media server what is playing and how (directly or converted). That is the strongest evidence it has. For a test copy it notes what played on the device and asks you once; it never answers a test for you. <code>PLAYDOCARR_WATCH_PLAYBACK=off</code> turns it off.</div></div></details>`;
+  h += `<details class="group" id="h-arr"><summary>Radarr, Sonarr and qBittorrent</summary><div class="gbody"><div class="small">All three are optional; set them in <a href="#/settings?a=s-arr">Settings → Connections</a>. Each is tested before it is saved, and its key or password is never shown again.
     <p><b>Radarr and Sonarr.</b> After a fix, a later replace or an undo, this service asks Radarr (films) or Sonarr (series) to rescan that one item, so it keeps pointing at the right file. It then reads the item again: if Radarr or Sonarr took the new copy as its file, or lost the file, the fix shows a warning and you decide; nothing is done about it automatically. Where a copy took its original's place${replaceOn() ? '' : ' (not offered in this version)'}, the warning also says when Radarr or Sonarr still describes the old file: use Refresh &amp; Scan on the film or series there. The "On Import" webhook, off by default, only lets a newly imported file be read sooner: it never starts a fix and never skips your fix hours. If Radarr or Sonarr sees the files under other paths than this service, give the path map, for example <code>/movies=/library/films</code>. This service never deletes, moves, renames, monitors or searches anything there; the rescan is the only thing it asks.</p>
-    <p><b>qBittorrent.</b> Read only: it decides whether a file is still seeding. Radarr's or Sonarr's import record names the torrent, and qBittorrent says whether it still seeds; a torrent with a file of the same name and size can only hold an original, never release one; otherwise the links to the file on disk decide, as without qBittorrent. A file still seeding keeps its original. If qBittorrent cannot be read the answer is "not known", never "not seeding". It never pauses, deletes, rechecks or moves a torrent.</p></div></div>`;
-  h += `<div class="card" id="h-seeding"><h3>Seeding</h3><div class="small">Only where a library lets a copy replace its original once seeding ends${replaceOn() ? '' : ' (not offered in this version)'}: the copy plays at once, and its original stays until seeding ends, so the film takes twice its space until then. Seeding has ended when qBittorrent says that the torrent is stopped or gone; that needs qBittorrent connected and the film imported by Radarr or Sonarr. Without that only the file itself can tell: the copy waits until the download folder no longer holds the same file, even if the torrent was stopped long ago. The service looks once an hour and replaces after two such looks in a row. Home lists those copies, and the "Seeding" notification batches the news, at most one message an hour and usually held while fixes run, so a night of fixes mostly gives one message, not one per film (news older than a day goes out anyway): which started waiting, whose seeding ended (the copy then replaces its original when nothing plays) and which no longer wait. Titles only, and the signal in words; the library's originals choice in <a href="#/settings?a=s-libraries">Settings → Libraries</a> decides whether copies replace originals at all.</div></div>`;
-  h += `<div class="card" id="h-profiles"><h3>Adding a device profile</h3><div class="small">Profiles are JSON files in the folder <code>PLAYDOCARR_PROFILES_DIR</code>; the format and the rules are in the project's <code>profiles/README.md</code>. A profile names its source and starts unverified. Contributions are welcome.</div></div>`;
-  h += `<div class="card" id="h-token"><h3>Signing in</h3><div class="small">When the service listens beyond this computer the page asks you to sign in. The first time, use the one-time setup code the service printed to its log at start (for a container: <code>docker logs</code>); it works once, for an hour. Later, sign in with the token set in <code>PLAYDOCARR_API_TOKEN</code> or a named token made under Settings → Agents &amp; access — make an owner token for yourself if you signed in with the setup code. The page keeps a session cookie, never the token; <b>Log out</b> ends the session, and so does a restart of the service. With a read token the page hides the buttons that would change something.</div></div>`;
-  h += `<div class="card"><h3>For scripts and AI agents</h3><div class="small">Everything this page does goes through the HTTP API: <a href="/api/v1/openapi.yaml">/api/v1/openapi.yaml</a>. The same functions are in the command line (<code>playdocarr report</code>, <code>playdocarr device</code>, <code>playdocarr analyse</code>, <code>playdocarr fix</code>). An AI agent gets its own eleven tools and an <b>agent</b> token: over MCP at <code>${esc(location.origin)}/mcp</code>, as OpenAPI tools from <a href="/api/v1/openapi-agent.yaml">/api/v1/openapi-agent.yaml</a>, or through <code>playdocarr mcp</code> for a desktop app. How to connect one: <a href="#/settings?a=s-access">Settings → Agents &amp; access</a>.</div></div>`;
+    <p><b>qBittorrent.</b> Read only: it decides whether a file is still seeding. Radarr's or Sonarr's import record names the torrent, and qBittorrent says whether it still seeds; a torrent with a file of the same name and size can only hold an original, never release one; otherwise the links to the file on disk decide, as without qBittorrent. A file still seeding keeps its original. If qBittorrent cannot be read the answer is "not known", never "not seeding". It never pauses, deletes, rechecks or moves a torrent.</p></div></div></details>`;
+  h += `<details class="group" id="h-seeding"><summary>Seeding</summary><div class="gbody"><div class="small">Only where a library lets a copy replace its original once seeding ends${replaceOn() ? '' : ' (not offered in this version)'}: the copy plays at once, and its original stays until seeding ends, so the film takes twice its space until then. Seeding has ended when qBittorrent says that the torrent is stopped or gone; that needs qBittorrent connected and the film imported by Radarr or Sonarr. Without that only the file itself can tell: the copy waits until the download folder no longer holds the same file, even if the torrent was stopped long ago. The service looks once an hour and replaces after two such looks in a row. Home lists those copies, and the "Seeding" notification batches the news, at most one message an hour and usually held while fixes run, so a night of fixes mostly gives one message, not one per film (news older than a day goes out anyway): which started waiting, whose seeding ended (the copy then replaces its original when nothing plays) and which no longer wait. Titles only, and the signal in words; the library's originals choice in <a href="#/settings?a=s-libraries">Settings → Libraries</a> decides whether copies replace originals at all.</div></div></details>`;
+  h += `<details class="group" id="h-profiles"><summary>Adding a device profile</summary><div class="gbody"><div class="small">Profiles are JSON files in the folder <code>PLAYDOCARR_PROFILES_DIR</code>; the format and the rules are in the project's <code>profiles/README.md</code>. A profile names its source and starts unverified. Contributions are welcome.</div></div></details>`;
+  h += `<details class="group" id="h-token"><summary>Signing in</summary><div class="gbody"><div class="small">When the service listens beyond this computer the page asks you to sign in. The first time, use the one-time setup code the service printed to its log at start (for a container: <code>docker logs</code>); it works once, for an hour. Later, sign in with the token set in <code>PLAYDOCARR_API_TOKEN</code> or a named token made under Settings → Agents &amp; access — make an owner token for yourself if you signed in with the setup code. The page keeps a session cookie, never the token; <b>Log out</b> ends the session, and so does a restart of the service. With a read token the page hides the buttons that would change something.</div></div></details>`;
+  h += `<details class="group"><summary>For scripts and AI agents</summary><div class="gbody"><div class="small">Everything this page does goes through the HTTP API: <a href="/api/v1/openapi.yaml">/api/v1/openapi.yaml</a>. The same functions are in the command line (<code>playdocarr report</code>, <code>playdocarr device</code>, <code>playdocarr analyse</code>, <code>playdocarr fix</code>). An AI agent gets its own eleven tools and an <b>agent</b> token: over MCP at <code>${esc(location.origin)}/mcp</code>, as OpenAPI tools from <a href="/api/v1/openapi-agent.yaml">/api/v1/openapi-agent.yaml</a>, or through <code>playdocarr mcp</code> for a desktop app. How to connect one: <a href="#/settings?a=s-access">Settings → Agents &amp; access</a>.</div></div></details>`;
   h += `<div class="mut small">Version ${esc(hv.version || '?')} · tools: ${(hv.tools || []).map(t => esc(t.name) + (t.found ? ' ' + esc(t.version || '') : ' (missing)')).join(', ') || '—'}</div>`;
   v.innerHTML = h;
 };

@@ -160,7 +160,7 @@ func TestScenarioPlayedRightNotSeenDirect(t *testing.T) {
 	}{
 		{"iii only the original played", SeenOriginal, UnconfirmedOriginal, "Your TV played the original, not the new copy"},
 		{"iv the copy played converted", SeenCopyConverted, UnconfirmedConverted, "The copy played, but the server converted it"},
-		{"v no session seen", "", UnconfirmedNotSeen, "We could not see whether it played directly"},
+		{"v no session seen", "", UnconfirmedNotSeen, "Not seen playing on your device yet"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

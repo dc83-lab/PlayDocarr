@@ -57,7 +57,7 @@ func TestUIDevicesWordsFollowTheServerKind(t *testing.T) {
 	js := get(t, s.URL, "/app.js")
 	dev := slice(t, js, "screens.devices = async v => {", "\n};\n")
 	mustContain(t, "devices screen", dev,
-		"h += reportLine(pl.media_server_kind, pl.capabilities);",
+		"reportLine(pl.media_server_kind, pl.capabilities);",
 		"p.opens_in === 'in_app' && caps.client_profiles !== false ?",
 		`data-kind="${esc(pl.media_server_kind || '')}"`)
 	if containsAny(dev, "Jellyfin 12", "Advanced playback preferences") {
@@ -81,8 +81,8 @@ func TestUIServerKindsAllOffered(t *testing.T) {
 	defer s.Close()
 	js := get(t, s.URL, "/app.js")
 	// The first-run step draws the same form.
-	mustContain(t, "app.js", js, "${serverHTML()}`;")
-	form := slice(t, js, "function serverHTML() {", "\n}\n")
+	mustContain(t, "app.js", js, "${serverFields('Connect')}`")
+	form := slice(t, js, "function serverFields(button, off = '') {", "\n}\n")
 	mustContain(t, "serverHTML", form,
 		"const kinds = (S.settings || {}).media_server_kinds || [], kind",
 		"${esc(k.name)}</option>")

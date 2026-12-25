@@ -59,7 +59,7 @@ func TestUITestAnswers(t *testing.T) {
 		// A confirmed test leads to the release card, something wrong to the wrong card.
 		"played_right: ['release']", "something_wrong: ['regression', 'wrong']",
 		// The next card: the undo or what-may-help card about this very test copy; the plan's release of the kind.
-		"const g = ((await openDecisions()) || []).find(x => next.includes(x.kind) &&",
+		"const open = await openDecisions(), g = (open || []).find(x => next.includes(x.kind) &&",
 		"const NEXTWORD = {regression: 'Undo this fix?', wrong: 'What may help', release: 'Fix the rest of this kind'};",
 	)
 	detail := slice(t, js, "function decisionDetail(d, p) {", "\n}\n")
@@ -97,11 +97,10 @@ func TestUITestAnswers(t *testing.T) {
 	mustContain(t, "cardAnswers", answers,
 		"if (d.kind === 'release') return (d.resolutions || []).filter(r => r !== 'later');",
 		"d.kind === 'canary' || d.kind === 'wrong' || r === primary")
-	card := slice(t, js, "function inboxCard(d, p, fx) {", "\n}\n")
-	mustContain(t, "inboxCard", card, "${cardDetail(d)}", "'For ' + devName(d.device_id)")
-	mustContain(t, "cardDetail", slice(t, js, "function cardDetail(d) {", "\n}\n"),
-		"${esc(d.unconfirmed_words)}", "Seen: ${esc(d.seen.words)}", "${remainderLine(d.remainder)}",
-		"What was wrong: ${esc(d.symptom_words)}", "Try first: ${esc(d.advice[0])}")
+	mustContain(t, "homeDecision", slice(t, js, "function homeDecision(d, p, fx) {", "\n}\n"), "devName(d.device_id)",
+		"${esc(d.unconfirmed_words)}", "${remainderLine(d.remainder)}", "Try first: ${esc(d.advice[0])}",
+		"d.kind === 'regression' && !offered(d, p, 'undo', fx) ? 'This copy plays worse'")
+	mustContain(t, "the decision page", js, "d.symptom_words", "d.seen.words")
 	mustContain(t, "app.js", js, "el.querySelectorAll('button[data-dstep-no]')", "const sno = v.querySelector('button[data-dstep-no]');")
 	// The Work card of a test copy: its question's note and what was seen, linked to its page; before the
 	// media server lists the copy, it says the question opens then. The old two buttons stay only for a
@@ -146,9 +145,6 @@ func TestUIWaitingTestWayForward(t *testing.T) {
 		!strings.Contains(js, "INMSG = warn ? {cls: 'warn', text: warn}") {
 		t.Fatal("Home does not show the nothing-queued warning after its redraw")
 	}
-	home := slice(t, js, "function testsWaitingHTML(ib) {", "\n}\n")
-	mustContain(t, "testsWaitingHTML", home,
-		"if (it && !testWaits(it)) return '';", "${it && it.test ? untestedNowHTML(p, it.recipe) : ''}")
 	mustContain(t, "drawInbox", slice(t, js, "function drawInbox() {", "\n}\n"),
 		"wireUntestedNow(el, drawInbox, warn => { INMSG = warn ? {cls: 'warn', text: warn} : {cls: 'ok', text: DDONE['canary/release_untested']}; showInbox(); });")
 	mustContain(t, "kindSections", slice(t, js, "function kindSections(p, inline) {", "\n}\n"),
@@ -204,7 +200,7 @@ func TestUIPlanKinds(t *testing.T) {
 		"screens.plans = async (v, id) => {", "kindSections(p) + planCard(p)",
 		"<a class=\"tt\" href=\"${planHref(p.id)}\">Plan for ${devName(p.device_id)}</a>",
 		"held: 'Waits for the test of its kind'", "${it.test ? ' <span class=\"tag\">Test film</span>' : ''}",
-		"if (p) h += kindSections(p) + planCard(p, d.id)", "if (p) wirePlanKinds(v, p, again);")
+		"if (p) h += fold('plan', 'The plan', kindSections(p) + planCard(p, d.id)", "if (p) wirePlanKinds(v, p, again);")
 	// Shown values from the server go through esc().
 	for _, bad := range []string{"${test.title", "${i.title", "${x.title", "${k}"} {
 		if strings.Contains(kinds, bad) {

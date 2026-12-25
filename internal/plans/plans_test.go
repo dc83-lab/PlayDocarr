@@ -1168,3 +1168,17 @@ func TestALapsedPlanFreesItsFilms(t *testing.T) {
 		t.Fatalf("after the deadline: %+v", p)
 	}
 }
+
+// A plan rolled back says so on its films, not that a person cancelled it.
+func TestRollBackNamesItsReason(t *testing.T) {
+	r := newRig(t)
+	r.file("a", 10, false)
+	p := r.propose("a")
+	got, err := r.svc.RollBack(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it := item(got, "a"); got.State != StateCancelled || it.State != "cancelled" || it.Reason != RolledBack {
+		t.Fatalf("%s %+v", got.State, it)
+	}
+}

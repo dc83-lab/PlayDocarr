@@ -195,6 +195,10 @@ type Candidate struct {
 	// Member is the route of a job that ran on a pool's member disk: Purge
 	// reaches the name through the folder recorded there.
 	Member *swap.MemberRoute `json:"-"`
+	// Due: every rule of the plan lets it go; what may still hold it (a fix
+	// running on its library, originals paused there) ends by itself or with
+	// the owner's next yes.
+	Due bool `json:"-"`
 	// MarkSupersededUnseen, on a held original, asks the caller to record on
 	// the fix that its copy was superseded before it was seen playing
 	// (Fix.SupersededUnseenAt): this plan was the first to see it.

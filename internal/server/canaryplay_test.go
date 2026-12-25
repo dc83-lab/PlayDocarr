@@ -611,3 +611,82 @@ func TestRejectingAKindTestAnswersItsWrongDecision(t *testing.T) {
 		t.Fatalf("the wrong decision: %v", d)
 	}
 }
+
+// A device chosen by its TV profile has no player bound: a direct play on the
+// profile's app reaches the test, one on another app is only noted as seen
+// elsewhere, and binding the player seen makes it the device's own.
+func TestADeviceWithNoPlayerHearsItsProfilesApp(t *testing.T) {
+	pr := newPlanRig(t, func(c *plans.Config) { c.ScanGated = true })
+	for i := range pr.api.cfg.Profiles {
+		pr.api.cfg.Profiles[i].MatchClients = []string{"TV App"}
+	}
+	mel := pr.testOf(t, "s-mel", "a", false)
+	if err := pr.api.cfg.Reports.SaveReport(Report{ID: "after-scan", CreatedAt: time.Now().Add(time.Hour), Results: []diagnose.Result{
+		{File: diagnose.File{ItemID: "i", SourceID: "s-copy", Path: copyPath(mel)}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	pr.api.TestsListed()
+	t0 := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
+	play := func(app string) {
+		for _, at := range []time.Duration{0, 40 * time.Second} {
+			pr.api.canariesFromPlayback([]diagnose.Observation{{DeviceID: "tv-box", Device: "TV", Client: app, ItemID: "i", SourceID: "s-copy",
+				Method: "DirectPlay", VideoDirect: true, AudioDirect: true, LastSeen: t0.Add(at), Position: at, CheckIn: t0.Add(at)}})
+		}
+		pr.api.canariesFromPlayback(nil)
+	}
+	play("Phone app")
+	s := pr.seenOf(t, mel.PlanID)
+	if e, _ := s["elsewhere"].(map[string]any); s["direct"] != nil || e["player"] != "TV · Phone app" {
+		t.Fatalf("another app: %v", s)
+	}
+	play("TV App")
+	id := players.ID("tv-box", "TV App")
+	s = pr.seenOf(t, mel.PlanID)
+	if d, _ := s["direct"].(map[string]any); d["player_id"] != id {
+		t.Fatalf("the profile's app did not reach the test: %v", s)
+	}
+	if err := pr.db.SaveClientProfile(players.ClientProfile{DeviceID: "tv-box", Device: "TV", Client: "TV App", Hash: "h", Profile: []byte("{}"),
+		FirstSeen: t0, LastSeen: t0, Origin: players.OriginSession}); err != nil {
+		t.Fatal(err)
+	}
+	pr.api.cfg.Players = pr.db
+	counts := func() bool {
+		h, err := pr.api.TestHears(pr.devID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h(id)
+	}
+	if !counts() {
+		t.Fatal("the player seen does not count")
+	}
+	other, err := pr.db.CreateDevice(store.Device{Name: "Other TV", ProfileID: pr.api.cfg.Profiles[0].ID, PlayerIDs: []string{id}}, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts() {
+		t.Fatal("a player bound to another device counts")
+	}
+	if err := pr.db.DeleteDevice(other.ID); err != nil {
+		t.Fatal(err)
+	}
+	mark := func(state string) {
+		if err := pr.db.SaveConfirmation(players.Confirmation{ID: id, DeviceID: "tv-box", Client: "TV App", State: state, UpdatedAt: t0}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mark(players.StateNotMine)
+	if counts() {
+		t.Fatal("a player that is not the owner's counts")
+	}
+	mark(players.StateMine)
+	for _, p := range []string{id, "another"} { // the second changes nothing
+		if err := pr.api.BindSeenPlayer(pr.devID, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if d, _ := pr.db.Device(pr.devID); len(d.PlayerIDs) != 1 || d.PlayerIDs[0] != id {
+		t.Fatalf("bound %v", d.PlayerIDs)
+	}
+}

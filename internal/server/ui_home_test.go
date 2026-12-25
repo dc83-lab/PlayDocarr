@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/dc83-lab/playdocarr/internal/plans"
-	"github.com/dc83-lab/playdocarr/internal/seeding"
 )
 
 // Every kind of decision the server opens has a Home card: a title and the
@@ -30,9 +29,9 @@ func TestUIHomeCardForEveryDecisionKind(t *testing.T) {
 		"canary: 'Your test copy is ready'", "two minutes and one jump ahead is enough. Did it play right?",
 		// The test's three answers, the release's remainder (films · GB · nights), the wrong card's options.
 		"'canary/played_right': 'It played right'", "'canary/something_wrong': 'Something was wrong'", "'canary/didnt_watch': \"I didn't watch it yet\"",
-		"if (d.kind === 'release' && d.remainder) return `<div class=\"small\">${remainderLine(d.remainder)}</div>`;",
+		"else if (d.kind === 'release' && d.remainder) text = ",
 		"const remainderLine = m => `${plural(m.films || 0, 'film')} · <span class=\"mono\">${gb(m.bytes)}</span> · about ${plural(m.nights || 0, 'night')}",
-		"${cardQ(d, fx) ? `<div class=\"small\">${esc(cardQ(d, fx))}</div>` : ''}",
+		"let text = esc(cardQ(d, fx) || '');",
 		// A fix that failed once its placement had begun promises nothing about the original; a regression
 		// asks for an undo only where one can run, and says what it means for this fix's original.
 		"const cardQ = (d, fx) => d.kind === 'error' && d.placement_begun ? PLACEQ : d.kind === 'regression' ? (srtOf(d, fx) ? SRTREGQ : CARDQ.regression) + undoQ(fx, srtOf(d, fx)) : CARDQ[d.kind] + (d.kind === 'plan' ? ' ' + origNever() : '');",
@@ -61,64 +60,24 @@ func TestUIJournalPromisesNothingOfAConflict(t *testing.T) {
 	}
 }
 
-// Home: one main card and the verdict in the main column; the check, the fix
-// hours and small notes beside it. There is no checklist and no "all set".
+// Home is one column: a status line, one main card, the library, the fixed films. No checklist, no side column.
 func TestUIHomeColumns(t *testing.T) {
 	s := srv("")
 	defer s.Close()
 	js := get(t, s.URL, "/app.js")
 	home := slice(t, js, "screens.home = async v => {", "\n};\n")
-	for _, want := range []string{
-		"const [c, ff] = await Promise.all([homeContext(), rep ? loadFirstFix() : null]);", "if (rep) h += verdictBlock(rep, S.fixes ? confirmedCopies() : [])",
-		"${mainCard(state, f, {rep, c, ff})}",
-		"<aside aria-label=\"Check, fix hours and notes\">${rep && S.me.role !== 'read' ? checkCard(ms, rep) : ''}${c.fxOn ? tonightHTML(c) : ''}${arrPromptHTML(c)}${shareAskHTML()}${agentToken(c) ? agentHTML(c) : ''}<div id=\"sharerem\"></div></aside>",
-		"wireCheck();",
-	} {
-		if !strings.Contains(home, want) {
-			t.Errorf("Home does not contain %q", want)
-		}
-	}
-	ctx := slice(t, js, "async function homeContext() {", "\n}\n")
-	for _, want := range []string{
-		"api('/filesystem-probes')", "api('/settings/work')", "api('/settings/placement')", "'/fix-kinds'",
-		// Tokens and channels are the owner's to read; nobody else asks.
-		"owner ? api('/tokens') : null", "owner ? api('/settings/notifications') : null", "loadJobs()",
-	} {
-		if !strings.Contains(ctx, want) {
-			t.Errorf("homeContext does not contain %q", want)
-		}
-	}
-	for _, want := range []string{
-		// Tonight: fix hours, written tonight against the nightly limit, queued, open now or when it opens.
-		"sideRow('Every night'", "sideRow('Written tonight', `${gb(used)} / ${gb(limit)}`)", "wk.tonight_bytes", "'opens ' + esc(when(st.next_open))",
-		"Until then this server reports only; nothing is converted.",
-		// Agent-ready: device named, consent given, a library allows copies, an agent token.
-		"[!!d, 'name a device'], [c.fxOn, 'turn fixes on'], [!c.fxOn || consentGiven(c), 'give the lossless consent'], [copiesAllowed(c), 'let a library keep copies'], [tok !== false, 'create an agent token']",
-		"✓ Agent-ready: an assistant can propose plans for ${esc(d.name)}.",
-		"t.role === 'agent' && t.state === 'live'",
-		// The check reports its error as text.
-		"$('#gomsg').textContent = e.message;",
-	} {
-		if !strings.Contains(js, want) {
-			t.Errorf("app.js does not contain %q", want)
-		}
-	}
-	for _, gone := range []string{"Hide this list", "You're all set", "<h3>Set-up ·", "Open the dashboard"} {
-		if strings.Contains(js, gone) {
-			t.Errorf("app.js still has %q", gone)
-		}
-	}
-	// Every setting the checklist led to is still on a screen of its own.
+	mustContain(t, "Home", home, "${homeStatus(f, c, purge)}<section class=\"card main\" id=\"maincard\"", "${rep ? libraryCard(rep) : ''}", "wireCheck();",
+		"quiet('/settings/replace/run')", "quiet('/purge')")
+	mustNotContain(t, "Home", home, "<aside", "tokens")
+	mustContain(t, "homeContext", slice(t, js, "async function homeContext() {", "\n}\n"),
+		"api('/filesystem-probes')", "api('/settings/work')", "api('/settings/placement')", "'/fix-kinds'", "loadJobs()")
+	mustContain(t, "app.js", js, "$('#gomsg').textContent = e.message;")
+	mustNotContain(t, "app.js", js, "Hide this list", "You're all set", "<h3>Set-up ·", "Open the dashboard")
+	// Every setting the first run no longer asks is still in Settings.
 	settings := settingsBlock(t, js)
-	for _, id := range []string{"s-server", "s-arr", "s-libraries", "s-fixing", "s-notify", "s-access", "s-sharing"} {
+	for _, id := range []string{"s-server", "s-arr", "s-replace", "s-notify"} {
 		if !strings.Contains(settings, `id="`+id+`"`) {
 			t.Errorf("Settings has no %s", id)
-		}
-	}
-	css := get(t, s.URL, "/app.css")
-	for _, want := range []string{".home{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,18rem)", "@media (max-width:900px){.home{grid-template-columns:minmax(0,1fr)}"} {
-		if !strings.Contains(css, want) {
-			t.Errorf("app.css does not contain %q", want)
 		}
 	}
 }
@@ -152,7 +111,7 @@ func TestUIReportChoice(t *testing.T) {
 	for _, want := range []string{
 		// Per group: films, nights, extra GB kept, working space; format names under details.
 		"${nightsWord(nightsOf(g.bytes, c))} · keeps <span class=\"num\">${gb(g.bytes)}</span> more", "working space while converting",
-		"<details class=\"small\"><summary>Details</summary>", "esc(x.file.title)", "esc(g.label)",
+		"<details class=\"more small\"><summary>Details</summary>", "esc(x.file.title)", "esc(g.label)",
 		// In total, against the free space the server reads.
 		"the copies keep <span class=\"num\">${gb(t.bytes)}</span> more on your library disk, against ${freeWords(c)}", "p.free_bytes",
 		// The two buttons and the exact note of the design.
@@ -181,9 +140,9 @@ func TestUIReportChoice(t *testing.T) {
 		"S.report = await api('/reports/' + encodeURIComponent(id));",
 		"waits for you under Needs you on Home.",
 		"<b>Not enough space: ${these} need about ${gb(sp.need)}, ${gb(sp.free)} is free</b>",
-		"a film that does not fit waits in the queue until there is room",
+		"fit; the rest wait for room.",
 		"${g.sec === 'copy' ? shortHTML(spaceFor(filmSpots([g]), c)) : ''}<div class=\"small\">${nums}</div>", "spaceFor(itemSpots(all), c)",
-		"Fix everything without a test${fits}", "<h2>Here is what we found</h2>",
+		"Fix everything without a test${fits}",
 		// Then when.
 		"Start the test now", "Tonight instead", "Tonight, in your fix hours", "Now, when the server is idle",
 		// The proposal: the device, the report, the mode, when, and one key per choice.
@@ -269,10 +228,9 @@ func TestUIReviewFixesShellAndHome(t *testing.T) {
 		t.Error("Log out reloads before it checks the server's answer")
 	}
 	mustContain(t, "app.js", js,
-		"x.state === 'done' && x.canary_state === 'waiting' && !asked.has(x.id)",
-		"const film = `<span class=\"tt\">${esc(x.title || x.source_id)}</span>`;", "`Test copy of ${film} is ready.`",
-		"h += testsWaitingHTML(ib);",
-		"return top + await analysesHTML('queue') + fx + ENDEDLINK;", `<a href="#/activity?t=history">What already ended`,
+		// A made copy whose question has not opened: Home says what it waits for.
+		"waits: recs.filter(x => x.state === 'done' && x.canary_state === 'waiting')", "case 'waiting': return card('A test film is almost ready', esc(listWaitWords(isSrt(f.waits[0]))));",
+		"return top + fx + await analysesHTML('queue') + ENDEDLINK;", `<a href="#/activity?t=history">What already ended`,
 		"const REPLACE_LATER = 'Coming in a later version. For now a fix adds a checked copy next to the original.';")
 	if strings.Contains(js, "'Not offered in this version: ' + esc(o.replace_note") {
 		t.Error("the replace option still repeats the server's note")
@@ -379,71 +337,19 @@ func TestUIReportChoiceHasNoPlanRule(t *testing.T) {
 	}
 }
 
-// Home's seeding card (batched seeding notice, E5): read from GET /seeding,
-// hidden while replacing originals is off in this version or both lists are
-// empty, titles escaped, each item linking to its fix in Activity, the signal
-// in the notice's words, and a way to the library's originals choice.
-func TestUIHomeSeedingCard(t *testing.T) {
-	s := srv("")
-	defer s.Close()
-	js := get(t, s.URL, "/app.js")
-	home := slice(t, js, "screens.home = async v => {", "\n};\n")
-	mustContain(t, "Home", home, "h += seedingCard(c.seeding);")
-	ctx := slice(t, js, "async function homeContext() {", "\n}\n")
-	mustContain(t, "homeContext", ctx, "api('/seeding')]);", ", cn, sd] = await", "seeding: val(sd)};")
-	card := slice(t, js, "function seedingCard(sd) {", "\n}\n")
-	mustContain(t, "seedingCard", card,
-		// Hidden while the gate is shut, as the seeding filter is, and when nothing waits or ended.
-		"if (!sd || !sd.replace_enabled || !(w.length || e.length)) return '';",
-		"<h3>Waiting for seeding to end (${w.length})</h3>",
-		"so each film takes twice its space until then.",
-		"${esc(k.title || k.fix_id)}", "${esc(SEEDEND(k))}",
-		// The signal after a dash, and no dangling dash when there is none.
-		"const g = seedSignal(k.seeding);", "${g ? ' — ' + esc(g) : ''}",
-		"`#/activity?t=history&a=fx-${esc(encodeURIComponent(id))}`",
-		"<b>Last 7 days</b>",
-		`<a href="#/settings?a=s-libraries">Whether copies replace originals is each library's originals choice →</a>`)
-	if strings.Contains(card, "${k.title") || strings.Contains(card, "k.note") || strings.Contains(card, "reason") {
-		t.Error("seedingCard puts a title unescaped, or a note or reason that may name a torrent")
-	}
-	// The same words as the seeding notice on the server (seedingSignal), for
-	// every answer and source.
-	words := slice(t, js, "function seedSignal(s) {", "\n}\n")
-	for _, a := range []seeding.Answer{
-		{State: seeding.Seeding, Source: seeding.SourceQBittorrent}, {State: seeding.Seeding, Source: seeding.SourceQBittorrentHint},
-		{State: seeding.Seeding, Source: seeding.SourceLinks}, {State: seeding.Seeding},
-		{State: seeding.NotSeeding, Source: seeding.SourceQBittorrent}, {State: seeding.NotKnown},
-	} {
-		want := "'" + seedingSignal(&a) + "'"
-		if a.Source != "" && a.State == seeding.Seeding {
-			want = a.Source + ": " + want
-		}
-		if !strings.Contains(words, want) {
-			t.Errorf("seedSignal does not say %s for %+v", want, a)
-		}
-	}
-	mustContain(t, "app.js", js,
-		"const SEEDEND = e => e.where ? (e.stopped ? 'No longer waiting: ' : 'The replace did not end cleanly: ') + e.where + '; see Activity'",
-		": e.replaced ? 'Seeding ended: replaced its original' : 'Seeding ended: will replace it when nothing plays';")
-	// Help says what the notice tells and that it appears only where originals are replaced.
-	help := slice(t, js, `<div class="card" id="h-seeding"><h3>Seeding</h3>`, "</div></div>`;")
+// Help says what the seeding notice tells and that it appears only where originals are replaced.
+func TestUISeedingHelp(t *testing.T) {
+	help := slice(t, readUI(t), `<details class="group" id="h-seeding"><summary>Seeding</summary>`, "</details>`;")
 	mustContain(t, "Help", help, "Only where a library lets a copy replace its original once seeding ends${replaceOn() ? '' : ' (not offered in this version)'}",
 		"at most one message an hour and usually held while fixes run, so a night of fixes mostly gives one message, not one per film (news older than a day goes out anyway)",
 		"Titles only, and the signal in words")
 }
 
-// The kept totals on the page: Home's verdict block names the published
-// copies' bytes beside the originals' line (GET /fixes), the purge card what
-// the hidden names hold in all (GET /purge).
+// The purge card says what the hidden names hold in all (GET /purge).
 func TestUIKeptTotals(t *testing.T) {
 	s := srv("")
 	defer s.Close()
 	js := get(t, s.URL, "/app.js")
-	verdict := slice(t, js, "function verdictBlock(rep, fixed) {", "\n}\n")
-	mustContain(t, "verdictBlock", verdict, "originals ${gb(fixed.reduce((t, x) => t + (x.size || 0), 0))}</span>${copiesKept(fixed.length)}")
-	kept := slice(t, js, "function copiesKept(confirmed) {", "\n}\n")
-	mustContain(t, "copiesKept", kept, "((S.fixes || {}).totals || {}).published_copies",
-		"pc.count === confirmed ? 'copies' : 'all ' + plural(pc.count, 'published copy', 'published copies')", "${gb(pc.bytes)}")
 	card := slice(t, js, "async function purgeHTML() {", "\n}\n")
 	mustContain(t, "purgeHTML", card, "tot.hidden_undone", "tot.held_originals",
 		"On disk under hidden names: ${plural(hu.count || 0, 'undone copy', 'undone copies')}", "(eligible and waiting)",

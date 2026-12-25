@@ -31,57 +31,28 @@ func get(t *testing.T, base, path string) string {
 	return string(b)
 }
 
-// Home shows the verdict block (dateline, credits rows in a fixed order,
-// a decorative proportional bar, the fixed-copy inventory) instead of the old
-// four tiles, and the bar's patterns are in the stylesheet.
-func TestOverviewVerdictBlock(t *testing.T) {
+// Home's library card says the numbers in words; its bar is decoration, in a fixed order.
+func TestUIHomeLibraryCard(t *testing.T) {
+	var out struct{ Some, None string }
+	runUI(t, `
+const rep = by => ({created_at: '2026-12-23T10:00:00Z', summary: {files: 19, by_verdict: by}});
+out = {Some: libraryCard(rep({will_not_direct_play: 7, plays_with_reduced_quality: 2, unknown: 2, direct_play_expected: 8})), None: libraryCard(rep({direct_play_expected: 19}))};
+`, &out)
+	mustContain(t, "the card", out.Some, "9 of 19 files can't play directly", "2 not known", `aria-hidden="true"`, `href="#/library"`)
+	last := -1
+	for _, k := range []string{"cr-ok", "cr-low", "cr-no", "cr-unk"} {
+		i := strings.Index(out.Some, k)
+		if i <= last {
+			t.Errorf("the bar's order is broken at %s:\n%s", k, out.Some)
+		}
+		last = i
+	}
+	mustContain(t, "nothing wrong", out.None, "Every file plays directly")
+	mustNotContain(t, "nothing wrong", out.None, "not known", "cr-no")
 	s := srv("")
 	defer s.Close()
-	js := get(t, s.URL, "/app.js")
-	for _, want := range []string{
-		"verdictBlock(rep, S.fixes ? confirmedCopies() : [])",
-		`<section class="verdict" aria-label="Verdict"><div class="dateline">`,
-		"library of ${plural(sm.files || 0, 'file')} · checked",
-		`<a class="cr" href="#/library?v=${k}"><b class="crn`,
-		`<span class="crs">${gb(by[k])}</span>`,
-		`<div class="vbar" aria-hidden="true">`,
-		"CREDITS.filter(c => bv[c[0]] > 0)",
-		`<div class="inv">`,
-		"if (fixed.length)",
-		"const fixed = isConfirmedCopy(fx);",
-	} {
-		if !strings.Contains(js, want) {
-			t.Errorf("app.js does not contain %q", want)
-		}
-	}
-	// Order: plays directly, reduced quality, will not play, not known yet.
-	order := []string{"['direct_play_expected'", "['plays_with_reduced_quality'", "['will_not_direct_play'", "['unknown'"}
-	at := strings.Index(js, "const CREDITS = [")
-	if at < 0 {
-		t.Fatal("app.js has no CREDITS")
-	}
-	last := at
-	for _, k := range order {
-		i := strings.Index(js[at:], k)
-		if i < 0 || at+i < last {
-			t.Fatalf("CREDITS order broken at %s", k)
-		}
-		last = at + i
-	}
-	if strings.Contains(js, `<a class="tile" href="#/library?v=`) {
-		t.Error("Home still renders the old verdict tiles")
-	}
-	css := get(t, s.URL, "/app.css")
-	for _, want := range []string{
-		".vbar{display:flex;gap:2px;height:11px", ".vbar>i{flex-basis:0;min-width:6px}",
-		".cr-ok{background:var(--ok)}", ".cr-low{border:1px solid var(--ok)}",
-		"repeating-linear-gradient(45deg,var(--accent)", "radial-gradient(circle,var(--text-3)",
-		".crn{font:400 2.5rem/2.75rem var(--serif);text-align:right",
-	} {
-		if !strings.Contains(css, want) {
-			t.Errorf("app.css does not contain %q", want)
-		}
-	}
+	mustContain(t, "app.css", get(t, s.URL, "/app.css"), ".vbar{display:flex;gap:2px;height:11px", ".cr-ok{background:var(--ok)}", ".cr-low{border:1px solid var(--ok)}",
+		"repeating-linear-gradient(45deg,var(--accent)", "radial-gradient(circle,var(--text-3)")
 }
 
 // Work rows speak the state language (rail class + glyph + word), queued rows say
@@ -186,23 +157,12 @@ func TestFilesWell(t *testing.T) {
 	}
 }
 
-// The page carries its own type and needs nothing from the network: the font is
-// served from the binary, the stylesheet and font stay small, the light theme and
-// reduced motion are honoured, and no file names a CDN or font host.
+// The page uses the system's own type and needs nothing from the network: the
+// stylesheet stays small, the light theme and reduced motion are honoured, and
+// no file names a CDN or font host.
 func TestUIAssetsSelfContained(t *testing.T) {
 	s := srv("")
 	defer s.Close()
-	font := get(t, s.URL, "/fonts/instrument-serif-latin.woff2")
-	embedded, err := assets.ReadFile("ui/fonts/instrument-serif-latin.woff2")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if font != string(embedded) {
-		t.Errorf("served font (%d bytes) differs from the embedded one (%d bytes)", len(font), len(embedded))
-	}
-	if len(embedded) > 30*1024 {
-		t.Errorf("font is %d bytes, over 30 KB", len(embedded))
-	}
 	css := get(t, s.URL, "/app.css")
 	// 16 KB until the focused set-up flow (2026-12-21) took the last of it.
 	if len(css) > 20*1024 {
@@ -210,8 +170,7 @@ func TestUIAssetsSelfContained(t *testing.T) {
 	}
 	for _, want := range []string{
 		"prefers-color-scheme: light", "prefers-reduced-motion",
-		`@font-face{font-family:"Instrument Serif";src:url(fonts/instrument-serif-latin.woff2) format("woff2")`,
-		"font-display:swap",
+		"--sans:system-ui",
 	} {
 		if !strings.Contains(css, want) {
 			t.Errorf("app.css does not contain %q", want)

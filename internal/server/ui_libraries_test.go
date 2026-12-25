@@ -17,7 +17,7 @@ func TestUILibrariesOneControlPerState(t *testing.T) {
 	js := get(t, s.URL, "/app.js")
 	card := slice(t, js, "function placementHTML(pv, ov) {", "function wirePlacement(v) {")
 	mustContain(t, "Libraries card", card,
-		"${originalsChoiceHTML(origs[l.id], (ov || {}).suggested_keep_days, {report: true, kbOff})}",
+		"${originalsChoiceHTML(origs[l.id], (ov || {}).suggested_keep_days, kbOff)}",
 		"${presetReadOnlyHTML(l, pv.presets || [], allow)}",
 		`<div class="adv"><label for="pp${id}">Preset in force</label><select id="pp${id}" disabled>${opts}</select> ${disabledHint('Read only: it follows “What happens to the original of a fixed film” above.')}</div>`,
 		"${retentionHTML(l)}",
@@ -40,7 +40,7 @@ func TestUILibrariesOneControlPerState(t *testing.T) {
 	// Disabled presets in plain words, without .dpd jargon.
 	mustContain(t, "app.js", js,
 		"'replace gate not passed': 'not offered yet (it waits for an acceptance test)'",
-		"replace_keep_seeding: 'Replace every film at once; seeding continues from the hidden original'",
+		"replace_keep_seeding: 'Replace at once; seeding continues from the hidden original'",
 		"side_by_side: 'Keep both — add the fixed copy next to the original'",
 		"retention_days: 'Undone and left-over copies are deleted after'")
 	if presets := slice(t, js, "const PRESET = {", "};"); strings.Contains(presets, ".dpd") {

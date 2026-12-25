@@ -114,7 +114,7 @@ func TestUILibraryOneFixPath(t *testing.T) {
 		"Make a plan for this film…", "the loss waits on the plan for your yes", "${NODEVICE} <a href=\"#/devices\">Devices →</a>",
 		"previewHTML(await api('/fixes/preview?source_id=' + encodeURIComponent(src)))", "<button data-lossy=\"yes\" disabled>Make the plan</button>",
 		"try { openPlan(await proposePlan(d, [src])); }")
-	help := slice(t, js, `<div class="card" id="h-fixes">`, "</div></div>`;")
+	help := slice(t, js, `<details class="group" id="h-fixes">`, "</details>`;")
 	mustContain(t, "help", help,
 		"Every fix goes through a plan for one device", "tests one film of each kind of fix first",
 		"A lossy film (full enhancement layer) waits on its plan for its own yes.")

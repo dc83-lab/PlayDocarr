@@ -46,6 +46,8 @@ func TestADoneFixAsksTheArrToRescanOnce(t *testing.T) {
 	r.start()
 	r.enqueue(r.film("A", 10))
 	r.until("done", func() bool { recs, _ := r.store.Fixes(); return len(recs) == 1 && recs[0].State == StateDone })
+	// The record says done a moment before the *arr is asked.
+	r.until("asked", func() bool { r.mu.Lock(); defer r.mu.Unlock(); return len(r.rescanAsked) > 0 })
 	asked, told := r.rescans()
 	rec := r.state(r.mustOneID())
 	if len(asked) != 1 {

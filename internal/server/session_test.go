@@ -480,7 +480,7 @@ func TestUISessionSignIn(t *testing.T) {
 		}
 	}
 	for _, want := range []string{`<form id="tokcard"`, `<form id="acctcard"`, `autocomplete="new-password"`,
-		`autocomplete="current-password"`, `PLAYDOCARR_ACCOUNT_SETUP=on`, `<button id="toksave" type="submit" class="wide">Sign in</button>`,
+		`autocomplete="current-password"`, `PLAYDOCARR_ACCOUNT_SETUP=on`, `<button id="toksave" type="submit">Sign in</button>`,
 		`<button id="logout" class="ghost small hide" type="button">Log out</button>`, `id="signincode"`, `id="signinmsg"`,
 		`type="password"`} {
 		if !strings.Contains(html, want) {

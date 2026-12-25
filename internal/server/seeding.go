@@ -3,8 +3,10 @@ package server
 import (
 	"context"
 	"net/http"
+	"slices"
 	"sync"
 
+	"github.com/dc83-lab/playdocarr/internal/fixqueue"
 	"github.com/dc83-lab/playdocarr/internal/qbit"
 	"github.com/dc83-lab/playdocarr/internal/seeding"
 )
@@ -35,17 +37,28 @@ func (st *seedingState) clientFor(cfg qbit.Config) (*qbit.Client, *seeding.HintC
 	return st.client, st.hints
 }
 
+// holdsSeeding: a connected qBittorrent is asked about every film.
+func (c Connections) holdsSeeding() bool {
+	q := c.QBittorrent
+	return q != nil && q.HoldWhileSeeding && q.URL != ""
+}
+
 // SeedingOf answers whether a library file is still seeding, for the fix
 // worker. It never fails: a connector that does not answer is named in the
 // answer's notes and the next signal decides. With no qBittorrent connected,
-// or its "hold while seeding" off, it answers the zero Answer (not asked).
+// or its "hold while seeding" off, it answers the zero Answer (not asked), but
+// "not known" in a library that replaces only on qBittorrent's word.
 func (s *Server) SeedingOf(ctx context.Context, f seeding.File) seeding.Answer {
 	conns, err := s.Connections()
 	if err != nil {
 		s.logf("connections: %v", err)
 	}
 	q := conns.QBittorrent
-	if q == nil || !q.HoldWhileSeeding || q.URL == "" {
+	if !conns.holdsSeeding() {
+		root, _ := fixqueue.RootOf(f.Path, s.libraryRoots()) // the path may come with its links resolved
+		if a, err := s.replaceAnswer(); err != nil || slices.Contains(a.ByQBit, root) {
+			return seeding.Unread("it no longer says what seeds here; answer under Settings → Replace files whether torrents download into this folder")
+		}
 		return seeding.Answer{}
 	}
 	client, hints := s.seedState.clientFor(q.QBitConfig())

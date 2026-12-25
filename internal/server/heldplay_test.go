@@ -658,3 +658,44 @@ func TestAHeldCopysRunStartsAgainWhenItsPositionGoesBack(t *testing.T) {
 		})
 	}
 }
+
+// While the pool does not serve the copy yet, no look at the media server's
+// listing is spent on its test: the question opens on the first pass after
+// the pool does, not a LiveListingGap later.
+func TestATestIsLookedForAsSoonAsThePoolServesIt(t *testing.T) {
+	h := newHeldRig(t)
+	rec, ex := h.film(t, func(r *fixqueue.Record) { r.Canary, r.CanaryState = true, fixqueue.CanaryWaiting })
+	now := ex.Add(time.Minute)
+	h.api.cfg.Now = func() time.Time { return now }
+	h.api.cfg.Media.Set(fakeLib{[]diagnose.File{heldFile(rec, heldCopySize)}}, "", "", "", SourceEnvironment)
+	pool := func(v swap.Visibility, at time.Time) {
+		t.Helper()
+		held, _ := swap.Names(rec.LocalPath, rec.ID+"-1")
+		if err := h.db.Save(swap.Record{JobID: rec.ID + "-1", Op: swap.OpReplace, Path: rec.LocalPath, Retention: held,
+			Original: fsops.Identity{Device: 1, Inode: 3, Size: heldOrigSize},
+			NewFile:  fsops.Identity{Device: 1, Inode: 4, Size: heldCopySize},
+			State:    swap.StateDone, ExchangedAt: ex, UpdatedAt: ex,
+			Member: &swap.MemberRoute{PoolDir: h.root, Branch: h.root, Visibility: v, PendingSince: ex, VisibleAt: at}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asked := func() int {
+		t.Helper()
+		ds, err := h.db.Decisions(store.DecisionFilter{Kind: plans.KindCanary, FixID: rec.ID, Limit: 5})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(ds)
+	}
+	pool(swap.VisibilityPending, time.Time{})
+	h.api.testsListed(context.Background(), true)
+	if n := asked(); n != 0 {
+		t.Fatalf("asked %d times before the pool served the copy", n)
+	}
+	pool(swap.VisibilityConfirmed, now)
+	now = now.Add(time.Minute)
+	h.api.testsListed(context.Background(), true)
+	if n := asked(); n != 1 {
+		t.Fatalf("asked %d times once the pool served the copy, want 1", n)
+	}
+}

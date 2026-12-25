@@ -316,6 +316,8 @@ func (w *Worker) laterReplaceOne(id string, busy bool, busyWhy string, pre seedi
 				ans.Reason, lr.SingleLinkScans, placement.SingleLinkScansToReplace)
 		case fromQBit:
 			lr.Note = ans.Reason + "; the copy stays side by side"
+		case ans.State == seeding.NotKnown && lr.Links == 1:
+			lr.Note = ans.Reason + "; the copy stays side by side"
 		case lr.Links == 1:
 			lr.Note = fmt.Sprintf("the original has no other link (%d of %d scans in a row); it is replaced after the next one",
 				lr.SingleLinkScans, placement.SingleLinkScansToReplace)

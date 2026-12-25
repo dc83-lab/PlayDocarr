@@ -235,7 +235,7 @@ func (s *Server) arrWebhook(w http.ResponseWriter, r *http.Request) {
 	local := ""
 	if p := body.arrPath(); p == "" {
 		hint.OK, hint.Code = false, HookNoFile
-	} else if pm, err := conn.ArrPathMap(); err != nil {
+	} else if pm, err := s.arrPathMap(*conn); err != nil {
 		hint.OK, hint.Code = false, CodeBadPathMap
 	} else {
 		local = libpath.Canonical(pm.Map(p)) // as localOf and the fix records resolve it

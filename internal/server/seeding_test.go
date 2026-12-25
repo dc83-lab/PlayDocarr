@@ -65,10 +65,10 @@ func TestSeedingOfAsksQBittorrent(t *testing.T) {
 		t.Fatalf("last check %+v", c)
 	}
 
-	qb.Close() // qBittorrent goes away: not known, the link count decides, the failure is told
+	qb.Close() // qBittorrent goes away: one link is not known, never "not seeding", and the failure is told
 	srv.seedState.hints.Reset()
 	got := srv.SeedingOf(context.Background(), seeding.File{Path: "/library/films/A/A.mkv", Size: 100, Links: 1})
-	if got.State != seeding.NotSeeding || got.Source != seeding.SourceLinks || len(got.Notes) != 1 ||
+	if got.State != seeding.NotKnown || got.Source != "" || len(got.Notes) != 1 ||
 		got.Notes[0] != "qBittorrent could not be read: unreachable" {
 		t.Fatalf("%+v", got)
 	}

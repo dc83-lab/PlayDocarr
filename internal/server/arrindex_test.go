@@ -303,11 +303,12 @@ func TestAnEditedOrRemovedArrLeavesTheIndexAtOnce(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("put: %d %v", resp.StatusCode, m)
 	}
-	if ix := s.ArrIndex(); ix != nil {
+	// The save read the new Radarr, whose library is empty: nothing of the old lists is left.
+	if ix := s.ArrIndex(); ix.Len() != 0 {
 		t.Fatalf("index after the edit: %d files", ix.Len())
 	}
-	if _, ok := s.ArrIndex().Instance("r1"); ok {
-		t.Fatal("the old client is still in use")
+	if _, ok := s.ArrIndex().Instance("s1"); ok {
+		t.Fatal("the removed instance is still in use")
 	}
 	son.mode.Store(sonarrGood)
 	son.release <- struct{}{}

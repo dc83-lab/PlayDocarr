@@ -41,9 +41,9 @@ type replaceWay struct {
 
 var replaceWays = []replaceWay{
 	{placement.PerFilm, placement.WaitOneLink, true,
-		"Films that are not seeding are replaced at once; a film still seeding gets a copy beside it and is replaced when seeding ends"},
+		"Replace when seeding ends; until then the copy sits beside the film"},
 	{placement.AtOnce, placement.ReplaceKeep, false,
-		"Replace every film at once; seeding continues from the hidden original"},
+		"Replace at once; seeding continues from the hidden original"},
 }
 
 const msgReplaceNotOffered = "replacing originals is not offered in this version: until the replace acceptance test passes, a fix only adds a verified copy next to the original (keep both)"

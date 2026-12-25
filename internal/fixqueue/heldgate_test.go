@@ -7,10 +7,13 @@ package fixqueue
 // judged by what a purge run removes: nothing before every rule passes.
 
 import (
+	"context"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
+	"github.com/dc83-lab/playdocarr/internal/placement"
 	"github.com/dc83-lab/playdocarr/internal/purge"
 )
 
@@ -73,6 +76,46 @@ func gateRig(t *testing.T) (*rig, *memJournal, *fakeSwapper, *gateEvidence) {
 	}
 	r.consent(true)
 	return r, j, sw, g
+}
+
+// After a no the original stays for a person's cleanup run too, also when the no
+// comes during the run, and it is listed as due.
+func TestGateANoKeepsOriginalsFromAPersonsRun(t *testing.T) {
+	r, j, sw, g := gateRig(t)
+	withHeldReads(t, purge.HeldRead{Visible: purge.VisibleCopy, Links: 1})
+	rec, held := r.replacedOnDisk(j, "g1", func(x *Record) { x.PlanID, x.DeviceID = "untested-plan", "dev1" })
+	g.confirm("dev1", true)
+	if ok, err := r.w.RecordCopySeen(rec.ID, sightingAfter(j.get(rec.JobID()).ExchangedAt)); !ok || err != nil {
+		t.Fatalf("its sighting: %v, %v", ok, err)
+	}
+	var paused atomic.Bool
+	var asked atomic.Int64
+	from := int64(1 << 40) // the call from which the answer is no
+	r.w.cfg.OriginalsPaused = func(placement.Settings) bool { return paused.Load() || asked.Add(1) > from }
+	seen, err := r.w.PurgePlan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := heldItem(t, r.w, held); c.State != purge.Eligible {
+		t.Fatalf("before: %s %q", c.State, c.Reason)
+	}
+	asked.Store(0)
+	sw.purgeCand = readThenRecheck(t, func() {}) // the real one asks again right before the unlink
+	for from = 0; from < 3; from++ {             // the no arrives a little later each time
+		asked.Store(0)
+		if _, err := r.w.Purge(context.Background(), purge.PlanHash(seen)); !present(t, held) {
+			t.Fatalf("a no at read %d: %v, purges %v", from, err, sw.purges())
+		}
+	}
+	from = 1 << 40
+	paused.Store(true)
+	if c := heldItem(t, r.w, held); c.State != purge.Waiting || !c.Due || c.Reason != originalsPausedWhy {
+		t.Fatalf("after: %+v", c)
+	}
+	paused.Store(false)
+	if _, err := r.w.Purge(context.Background(), purge.PlanHash(seen)); err != nil || present(t, held) {
+		t.Fatalf("after a new yes: %v, the original is there: %v", err, present(t, held))
+	}
 }
 
 // nothingPurged runs the purge both ways, by a person from the list and by the
@@ -242,4 +285,46 @@ func TestGateUpgradeThenRestoreKeepsTheOriginal(t *testing.T) {
 		t.Errorf("restored after a sighting: %s %q", c.State, c.Reason)
 	}
 	r.purgedOnly(sw, seenHeld) // the unseen one's original stays
+}
+
+// An owner who changes the answer from replace to "report only" or "keep both"
+// stops the deletion of the originals replaced before, those past their undo
+// time too: that one save withdraws the consent. The same save back to replace
+// lets the next look delete them again.
+func TestGateLeavingReplaceStopsAPendingDeletion(t *testing.T) {
+	for _, leave := range []string{placement.NotFixing, placement.KeepBoth} {
+		t.Run(leave, func(t *testing.T) {
+			r, j, sw, g := gateRig(t)
+			withHeldReads(t, purge.HeldRead{Visible: purge.VisibleCopy, Links: 1})
+			rec, held := r.replacedOnDisk(j, "g1", func(x *Record) { x.PlanID, x.DeviceID = "untested-plan", "dev1" })
+			g.confirm("dev1", true)
+			if ok, err := r.w.RecordCopySeen(rec.ID, sightingAfter(j.get(rec.JobID()).ExchangedAt)); !ok || err != nil {
+				t.Fatalf("its sighting: %v, %v", ok, err)
+			}
+			choose := func(choice string) {
+				t.Helper()
+				r.mu.Lock()
+				defer r.mu.Unlock()
+				ps, err := placement.WithOriginals(r.ps, choice, "", r.ps.RetentionDays, true, r.clk.Now())
+				if err != nil {
+					t.Fatal(err)
+				}
+				r.ps = ps
+			}
+			choose(placement.Replace)
+			if c := heldItem(t, r.w, held); c.State != purge.Eligible {
+				t.Fatalf("before: %s %q", c.State, c.Reason)
+			}
+			choose(leave)
+			c := heldItem(t, r.w, held)
+			t.Logf("after %s: listed as %s", leave, c.State)
+			if runs := r.turn(); len(runs) != 0 || len(sw.purges()) != 0 || !present(t, held) {
+				t.Fatalf("after %s: runs %+v, purges %v, the original is there: %v", leave, runs, sw.purges(), present(t, held))
+			}
+			choose(placement.Replace)
+			if runs := r.turn(); len(runs) != 1 || present(t, held) {
+				t.Fatalf("after replace again: runs %+v, the original is there: %v", runs, present(t, held))
+			}
+		})
+	}
 }

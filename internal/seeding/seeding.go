@@ -10,7 +10,8 @@
 //     manages): a qBittorrent torrent holding a file of the same name and
 //     size can only hold ("may still be seeding"), never release.
 //  3. Otherwise the link count, as without connectors: another link holds,
-//     one link is not seeding, an unknown count is not known.
+//     one link is not seeding (not known while qBittorrent cannot be read), an
+//     unknown count is not known.
 //
 // Any signal that says seeding holds. A connector that fails is "not known":
 // the next signal answers and the failure is reported in Answer.Notes, never
@@ -144,7 +145,7 @@ func (c Checker) Check(ctx context.Context, f File) Answer {
 			return answered(a)
 		}
 	}
-	return answered(byLinks(f.Links))
+	return linksAfter(f.Links, notes)
 }
 
 // importIDs reads the download ids of the imports of this file, newest first;
@@ -229,9 +230,7 @@ func WithLinks(a Answer, links int) Answer {
 	if a.Source == SourceQBittorrent || a.Source == SourceQBittorrentHint {
 		return a
 	}
-	b := byLinks(links)
-	b.Notes = a.Notes
-	return b
+	return linksAfter(links, a.Notes)
 }
 
 // Decide completes pre as WithLinks does and says what the placement rules read
@@ -247,6 +246,29 @@ func Decide(pre Answer, links int) (Answer, placement.Seeding) {
 
 // LinksOnly is the answer without connectors: the link count alone.
 func LinksOnly(links int) Answer { return byLinks(links) }
+
+// Unread is the answer while qBittorrent, whose word is needed, cannot give it.
+func Unread(why string) Answer {
+	n := qbitDownNote + why
+	return Answer{State: NotKnown, Reason: n, Notes: []string{n}}
+}
+
+// linksAfter is signal 3 after the connectors in notes did not answer. One link
+// says nothing about a torrent that seeds from this very file, so while
+// qBittorrent cannot be read it is not known, never "not seeding".
+func linksAfter(links int, notes []string) Answer {
+	a := byLinks(links)
+	if a.State == NotSeeding {
+		for _, n := range notes {
+			if strings.HasPrefix(n, qbitDownNote) {
+				a = Answer{State: NotKnown, Reason: n}
+				break
+			}
+		}
+	}
+	a.Notes = notes
+	return a
+}
 
 // byLinks is signal 3, the rule without connectors.
 func byLinks(links int) Answer {

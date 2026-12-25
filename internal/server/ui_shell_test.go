@@ -29,7 +29,7 @@ func TestUIShellNav(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		`<a class="brand" href="#/home">`, `<a id="mode" class="badge"`,
+		`<a class="brand" href="#/home">`,
 		`<select id="devsel" class="hide" aria-label="Device you watch on" aria-describedby="devwhy">`,
 		`<a id="devpick" class="hide" href="#/devices">Choose your device</a>`,
 		`<button id="more" class="ghost" type="button" aria-expanded="false" aria-controls="aux"`,
@@ -38,8 +38,8 @@ func TestUIShellNav(t *testing.T) {
 			t.Errorf("index.html does not contain %q", want)
 		}
 	}
-	// Order in the bar: wordmark, badge, switcher, tabs, then Help and Log out.
-	order := []string{`class="brand"`, `id="mode"`, `id="devsw"`, `id="nav"`, `id="more"`, `id="aux"`}
+	// Order in the bar: wordmark, tabs, switcher, then Help and Log out.
+	order := []string{`class="brand"`, `id="nav"`, `id="devsw"`, `id="more"`, `id="aux"`}
 	for i := 1; i < len(order); i++ {
 		if strings.Index(page, order[i-1]) > strings.Index(page, order[i]) {
 			t.Errorf("%s comes after %s in the header", order[i-1], order[i])
@@ -53,9 +53,8 @@ func TestUIShellNav(t *testing.T) {
 
 	css := get(t, s.URL, "/app.css")
 	for _, want := range []string{
-		// Phones: the five tabs are the bottom bar; Help and Log out open from "⋯".
-		"  #nav{position:fixed;", "#more{display:none;", "  #more{display:inline-block}",
-		"  #aux{display:none;position:absolute;", "  #aux.open{display:flex}",
+		// Phones: the five tabs are the bottom bar; Help and Log out open from "⋯" everywhere.
+		"  #nav{position:fixed;", "#aux{display:none;position:absolute;", "#aux.open{display:flex}",
 		".sr{position:absolute;width:1px;height:1px;overflow:hidden;",
 	} {
 		if !strings.Contains(css, want) {
@@ -115,7 +114,7 @@ func TestUIShellDeviceSwitch(t *testing.T) {
 	js := get(t, s.URL, "/app.js")
 	sw := slice(t, js, "function drawDeviceSwitch() {", "\n}\n")
 	for _, want := range []string{
-		"sel.classList.toggle('hide', !has); pick.classList.toggle('hide', has || !S.devicesKept);",
+		"sel.classList.toggle('hide', S.devices.length < 2 && !!d);", // one device: nothing to switch
 		"if (!d) sel.append(new Option('Choose a device', '', true, true));",
 		"sel.append(new Option(x.name, x.id, false, !!d && x.id === d.id));",
 		"const off = !canEditDevices() ? 'Only the owner changes the current device.' : '';",

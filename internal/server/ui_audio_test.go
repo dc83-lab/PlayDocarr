@@ -11,7 +11,7 @@ import (
 // its name and what its copy keeps, its kind, why it is off, the fix panel's
 // off line, the analysis result; where a lossy item shows what it loses, an
 // additive one shows what it adds (plan view), and no card, box or word asks
-// for a yes of its own; Settings → Fixing says how to
+// for a yes of its own; Settings → Schedule & storage says how to
 // turn it on; each library has an owner-only approval that is disabled, with
 // the reason, while the fix is off; and Help has one paragraph on it.
 func TestUIAddedAudioTrackWords(t *testing.T) {
@@ -43,13 +43,13 @@ func TestUIAddedAudioTrackWords(t *testing.T) {
 		"${m.additive ? ` · ${m.additive} with an added audio track` : ''}",
 		"adds ? `${adds} with an added audio track` : ''",
 		"const lossyWaits = d.kind === 'plan' && p && (p.items || []).some(i => needsYes(i) && i.state === 'pending');",
-		// Settings → Fixing: switched off, it says so like the remux (remOffWords).
+		// Settings → Schedule & storage: switched off, it says so like the remux (remOffWords).
 		"k === 'add_eac3_track' ? 'On. Not changed here: PLAYDOCARR_AUDIO_FIX=off in the container settings turns it off.")
 	// Settings → Libraries: the owner's per-library approval, disabled with its reason.
 	lib := slice(t, js, "function audioApprovalHTML(l) {", "\n}\n")
 	for _, want := range []string{"settingsOff() ||", "'Fixes are off on this server.'", "'Adding audio tracks is off on this server: ' + esc(remOffWords(o))",
 		"data-f=\"add_audio_tracks\"", "${why ? 'disabled' : ''}", "Add compatible audio tracks</label> ${disabledHint(why)}",
-		"This is your approval for every film in the library; a plan does not ask again for each.", "esc(when(s.add_audio_tracks_since))"} {
+		"This approves every film in the library.", "esc(when(s.add_audio_tracks_since))"} {
 		if !strings.Contains(lib, want) {
 			t.Errorf("the library's audio approval does not say %q", want)
 		}

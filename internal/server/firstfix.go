@@ -123,6 +123,9 @@ type firstCard struct {
 	space *cardSpace
 	// granted: the lossless consent is given now.
 	granted bool
+	// confirmed are the films whose kind needs no test on the device any more
+	// and whose fix loses nothing.
+	confirmed []plans.Item
 }
 
 // firstCard reads the card of a device; nothing is stored.
@@ -180,9 +183,6 @@ func (s *Server) firstCard(ctx context.Context, device string) (*firstCard, erro
 	at := map[string]int{}
 	heldBack := map[string]bool{} // unanswered libraries with a film to fix: they only report
 	for _, it := range p.Items {
-		if it.NoCanary {
-			continue // the device confirmed this kind: it needs no test
-		}
 		root, ok := fixqueue.RootOf(s.localOf(it.ServerPath), s.libraryRoots())
 		if !ok {
 			continue
@@ -191,7 +191,9 @@ func (s *Server) firstCard(ctx context.Context, device string) (*firstCard, erro
 			return nil, err
 		}
 		if slices.Contains(unanswered, root) {
-			heldBack[root] = true
+			if !it.NoCanary {
+				heldBack[root] = true
+			}
 			continue
 		}
 		placeable, err := s.cfg.Plans.Placeable(it)
@@ -200,6 +202,12 @@ func (s *Server) firstCard(ctx context.Context, device string) (*firstCard, erro
 		}
 		if !placeable {
 			continue // its library does not take this fix (report only, say)
+		}
+		if it.NoCanary { // the device confirmed this kind: it needs no test
+			if !it.NeedsApproval() {
+				c.confirmed = append(c.confirmed, it)
+			}
+			continue
 		}
 		i, ok := at[it.Recipe]
 		if !ok {
@@ -303,16 +311,16 @@ func startOf(now time.Time, ws work.Settings, batch []cardFilm) (*time.Time, str
 	}
 	for _, f := range batch {
 		if n := fixqueue.NightlyBytes(f.Remedy, f.AnalysedSize); ws.NightlyLimitBytes > 0 && n > ws.NightlyLimitBytes {
-			return nil, fmt.Sprintf("%s is larger than the whole nightly limit (%.0f GB), so it waits until the limit is raised in Settings → Fixing",
+			return nil, fmt.Sprintf("%s is larger than the whole nightly limit (%.0f GB), so it waits until the limit is raised in Settings → Schedule & storage",
 				f.Title, float64(ws.NightlyLimitBytes)/1e9)
 		}
 	}
 	const quiet = "as soon as nothing is playing; test films do not wait for the fix hours"
 	if black, _, end := work.InBlackout(now, ws); black {
 		if end.IsZero() {
-			return nil, "after the break set in Settings → Fixing, " + quiet
+			return nil, "after the break set in Settings → Schedule & storage, " + quiet
 		}
-		return &end, "after the break set in Settings → Fixing, " + quiet
+		return &end, "after the break set in Settings → Schedule & storage, " + quiet
 	}
 	return &now, quiet
 }

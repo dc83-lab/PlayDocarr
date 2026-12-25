@@ -161,6 +161,33 @@ func OpenVisibility(recs []swap.Record) []swap.Record {
 	return out
 }
 
+// visibleFirstFor is how long after an exchange the next fix may stay back for
+// the watcher's first look at that file.
+const visibleFirstFor = 10 * time.Minute
+
+// visibleFirst reports whether the next fix stays back: a file was just
+// exchanged and the watcher has not looked at it yet. Without this the look
+// waits for the whole next fix (48 minutes on the test bed), and the question
+// about the replaced film with it. One look ends the wait, whatever it finds,
+// and so does visibleFirstFor, so a queue never stands still for it.
+func (w *Worker) visibleFirst() bool {
+	if !replaceOpen() || w.cfg.Journal == nil || w.cfg.Swapper == nil {
+		return false
+	}
+	recs, err := w.cfg.Journal.Jobs(math.MaxInt32, "")
+	if err != nil {
+		return false // the watcher logs it
+	}
+	now := w.clock.Now()
+	for _, r := range OpenVisibility(recs) {
+		m := r.Member
+		if r.State == swap.StateDone && m.VisibleNote == "" && m.VisibleReadAt.IsZero() && now.Before(m.PendingSince.Add(visibleFirstFor)) {
+			return true
+		}
+	}
+	return false
+}
+
 // visibleBusy asks what is playing; playback starts the quiet count again.
 func (w *Worker) visibleBusy(ctx context.Context) bool {
 	b, _ := w.busy(ctx)

@@ -10,48 +10,44 @@
 <body>
 <header><div class="bar">
   <a class="brand" href="#/home"><img src="icon.svg" alt="">PlayDocarr</a>
-  <a id="mode" class="badge" href="#/settings?a=s-fixing" title="What this server is allowed to do"></a>
+  <nav id="nav" aria-label="Main">
+    <a href="#/home">Home</a><a href="#/library">Library</a><a href="#/activity">Activity</a>
+    <a href="#/devices">Devices</a><a href="#/settings">Settings</a>
+  </nav>
   <span id="devsw" class="devsw">
     <select id="devsel" class="hide" aria-label="Device you watch on" aria-describedby="devwhy"></select>
     <a id="devpick" class="hide" href="#/devices">Choose your device</a>
     <span id="devwhy" class="sr"></span>
   </span>
-  <nav id="nav" aria-label="Main">
-    <a href="#/home">Home</a><a href="#/library">Library</a><a href="#/activity">Activity</a>
-    <a href="#/devices">Devices</a><a href="#/settings">Settings</a>
-  </nav>
   <button id="more" class="ghost" type="button" aria-expanded="false" aria-controls="aux" aria-label="Help and log out">⋯</button>
   <span id="aux"><a href="#/help">Help</a><button id="logout" class="ghost small hide" type="button">Log out</button></span>
 </div></header>
 <main>
   <form id="acctcard" class="onb-card hide" autocomplete="on">
-    <div class="onb-prog" style="margin:0 0 14px"><div class="small mut">Step 1 of 7 · Your account</div><div class="onb-bar"><i style="width:14%"></i></div></div>
-    <h2>Welcome</h2>
-    <div class="mut small">This service has no owner yet. Choose a name and a password — you sign in with them from now on, on any device.</div>
-    <label for="acctname">Name</label><input id="acctname" type="text" autocomplete="username">
-    <label for="acctpw">Password</label><input id="acctpw" type="password" autocomplete="new-password" placeholder="8 characters or more">
-    <label for="acctpw2">Password again</label><input id="acctpw2" type="password" autocomplete="new-password">
-    <button id="acctsave" type="submit" class="wide">Next</button>
-    <div id="acctmsg" class="small" role="status"></div>
-    <div class="small" style="margin-top:12px"><a href="#" id="signinstead">Already have an account or a token? Sign in</a></div>
+    <div class="onb-prog" aria-label="Step 1 of 4"><i class="on"></i><i></i><i></i><i></i></div>
+    <h2>Create your account</h2>
+    <p class="mut">Set a username and password for this page.</p>
+    <label for="acctname">Username</label><input id="acctname" type="text" autocomplete="username">
+    <label for="acctpw">Password, 8 characters or more</label><input id="acctpw" type="password" autocomplete="new-password">
+    <label for="acctpw2">Repeat password</label><input id="acctpw2" type="password" autocomplete="new-password">
+    <div class="acts"><a href="#" id="signinstead">Sign in instead</a><button id="acctsave" type="submit">Continue</button></div>
+    <p id="acctmsg" class="bad" role="alert"></p>
   </form>
   <form id="tokcard" class="onb-card hide" autocomplete="on">
     <h2>Sign in</h2>
     <div id="signinpw">
-      <label for="signname">Name</label><input id="signname" type="text" autocomplete="username">
+      <label for="signname">Username</label><input id="signname" type="text" autocomplete="username">
       <label for="signpw">Password</label><input id="signpw" type="password" autocomplete="current-password">
-      <button id="pwsave" type="submit" class="wide">Sign in</button>
-      <div class="small mut" style="margin-top:12px">Forgot the password? Restart the service with <code>PLAYDOCARR_ACCOUNT_SETUP=on</code> and make the account again.</div>
-      <div class="small" style="margin-top:6px"><a href="#" id="usetoken">Use a setup code or token instead</a></div>
+      <div class="acts"><a href="#" id="usetoken">Use a token</a><button id="pwsave" type="submit">Sign in</button></div>
+      <details class="small"><summary>Forgot the password?</summary><p class="mut">Restart the service with <code>PLAYDOCARR_ACCOUNT_SETUP=on</code> and create the account again.</p></details>
     </div>
     <div id="signintok" class="hide">
-      <div id="signinnoacct" class="mut small hide">No owner account yet, and the page is not offering to make one now. Sign in with an access token and make the account under Settings → Agents &amp; access; on a service with no owner token at all, restarting it opens the set-up again for an hour.</div>
-      <div class="mut small">The one-time setup code from the service's log, or an access token (<code>PLAYDOCARR_API_TOKEN</code> or a named token). The page keeps a session cookie, never the token.</div>
-      <div id="signincode" class="small hide" style="margin-top:6px">A setup code is waiting. It is in the service's log (for a container: <code>docker logs</code>), looks like <code>ABCD-EFGH-IJKL-MNOP</code>, works once and for an hour after the start.</div>
+      <p id="signinnoacct" class="mut hide">No account yet. A restart opens its set-up for an hour.</p>
+      <p id="signincode" class="mut hide">The set-up code is in the service's log (<code>docker logs</code>).</p>
       <label for="tok">Setup code or token</label><input id="tok" type="password" autocomplete="off">
-      <button id="toksave" type="submit" class="wide">Sign in</button>
+      <div class="acts"><button id="toksave" type="submit">Sign in</button></div>
     </div>
-    <div id="signinmsg" class="small" role="status"></div>
+    <p id="signinmsg" class="bad" role="status"></p>
   </form>
   <div id="view"></div>
 </main>

@@ -52,7 +52,7 @@ func TestUIWordsHonest(t *testing.T) {
 		t.Error("Settings → System has no owner-only Download diagnostics link")
 	}
 	help := slice(t, js, "const DIAG_HELP = ", ";\n")
-	for _, w := range []string{"report a problem", "the last 50 failures", "paths, addresses, keys, film titles and your device names are left out",
+	for _, w := range []string{"report a problem", "Paths, addresses, keys, film titles and device names are left out",
 		"Read it before you share it"} {
 		if !strings.Contains(help, w) {
 			t.Errorf("the diagnostics help does not say %q", w)

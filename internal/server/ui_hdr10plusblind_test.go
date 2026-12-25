@@ -60,7 +60,7 @@ func TestSettingsCarryTheConnectedKindsHDR10PlusCapability(t *testing.T) {
 }
 
 // The one line about HDR10+ on Emby: read from the connected server's
-// capability, said once on Home, the report and Devices, and on Help.
+// capability, said once in the Library, the report and Devices, and on Help.
 func TestUIHDR10PlusBlindServerSaidOnce(t *testing.T) {
 	s := srv("")
 	defer s.Close()
@@ -71,11 +71,15 @@ func TestUIHDR10PlusBlindServerSaidOnce(t *testing.T) {
 		"${esc(cap1(kindName(S.settings.media_server.kind)))} "+words,
 		"Emby "+words)
 	for _, sc := range []struct{ name, start string }{
-		{"home", "screens.home = async v => {"},
+		{"library", "function renderFiles(rep, d) {"},
 		{"report", "screens.report = async v => {"},
 		{"devices", "screens.devices = async v => {"},
 	} {
-		body := slice(t, js, sc.start, "\n};\n")
+		end := "\n};\n"
+		if strings.HasPrefix(sc.start, "function") {
+			end = "\n}\n"
+		}
+		body := slice(t, js, sc.start, end)
 		if n := strings.Count(body, "hdr10PlusNote()"); n != 1 {
 			t.Errorf("%s screen: hdr10PlusNote() appears %d times, want once", sc.name, n)
 		}

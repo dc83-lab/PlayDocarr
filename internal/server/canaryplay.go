@@ -13,6 +13,7 @@ import (
 	"github.com/dc83-lab/playdocarr/internal/fixqueue"
 	"github.com/dc83-lab/playdocarr/internal/plans"
 	"github.com/dc83-lab/playdocarr/internal/players"
+	"github.com/dc83-lab/playdocarr/internal/store"
 )
 
 // Playback and a test copy (decision F,
@@ -23,12 +24,12 @@ import (
 //
 //   - seen playing directly: the copy's own source id (as the newest scan
 //     or the media server's own listing the watcher read last lists it,
-//     never the original's), an app bound to the plan's device,
+//     never the original's), a player the plan's device hears (TestHears),
 //     DirectPlay with video and audio untouched, not paused, on at least two
 //     of the app's own check-ins CheckInSpan apart (Jellyfin and Emby
 //     LastPlaybackCheckIn: between them the server moves the position on by
 //     itself; a session gone after one check-in is no clean stop, and a
-//     sighting on an app no longer bound counts for nothing); Plex reports no
+//     sighting on a player it no longer hears counts for nothing); Plex reports no
 //     check-ins, so two watcher sightings CheckInSpan apart with the position
 //     moving on stand in for them;
 //   - seen converted: the copy played there, not fully direct (a line of
@@ -229,7 +230,10 @@ func (s *Server) testsListed(ctx context.Context, live bool) {
 	var unlisted []fixqueue.Record
 	for _, rec := range waiting {
 		if s.copySource(files, rec) == "" {
-			unlisted = append(unlisted, rec)
+			// A look before the pool serves the replaced file cannot find it, and would only put the next one off.
+			if _, served := s.replacedCopyOf(rec); served || !replacedTest(rec) {
+				unlisted = append(unlisted, rec)
+			}
 			continue // neither the stored scan nor the server's own listing has the copy yet
 		}
 		s.copyListed(rec, files)
@@ -581,7 +585,7 @@ func (s *Server) testsFromPlayback(c *canaryPlay, obs []diagnose.Observation) {
 		if len(mine) == 0 {
 			continue
 		}
-		bound, err := s.planPlayers(rec.PlanID)
+		counts, err := s.planHears(rec.PlanID)
 		if err != nil {
 			s.logf("test copies from playback: the device of plan %s: %v", rec.PlanID, err)
 			continue
@@ -591,14 +595,19 @@ func (s *Server) testsFromPlayback(c *canaryPlay, obs []diagnose.Observation) {
 		other := false
 		for _, o := range mine {
 			pid := players.ID(o.DeviceID, o.Client)
-			if !bound[pid] {
-				continue // another device: changes nothing
-			}
 			at := o.LastSeen
 			if at.IsZero() {
 				at = now
 			}
 			sg := plans.Sighting{PlayerID: pid, Player: observedName(o), Client: o.Client, At: at}
+			if !counts(o) {
+				// Another device passes nothing; an answer that finds no play on
+				// the plan's own says where the film was seen instead.
+				if playsDirect(o) && (o.SourceID != rec.SourceID || replacedTest(rec)) {
+					s.tellOnce(rec, plans.SeenElsewhere, sg)
+				}
+				continue
+			}
 			key := rec.ID + "|" + pid
 			// An SRT sidecar's film is the original itself: its play after
 			// the listing is the test playing (support, never a pass).
@@ -746,13 +755,91 @@ func (s *Server) tellOnce(rec fixqueue.Record, what string, sg plans.Sighting) b
 	return true
 }
 
-// planPlayers is the set of players bound to a plan's device.
-func (s *Server) planPlayers(planID string) (map[string]bool, error) {
+// planHears is TestHears for the device of a plan, by observation.
+func (s *Server) planHears(planID string) (func(diagnose.Observation) bool, error) {
 	p, err := s.cfg.Plans.Get(planID)
 	if err != nil {
 		return nil, err
 	}
-	return s.devicePlayers(p.DeviceID)
+	d, err := s.cfg.Devices.Device(p.DeviceID)
+	if err != nil {
+		return nil, err
+	}
+	return s.testHears(d)
+}
+
+// testHears says whose playback counts for a test on d: its bound players. A
+// device chosen by its TV profile has none, and its test could never pass;
+// there the rule of a report holds (reportHears): the profile's app, except a
+// player bound to another device or marked not mine. The person's "played right"
+// then binds the player it was seen on (BindSeenPlayer).
+func (s *Server) testHears(d store.Device) (func(diagnose.Observation) bool, error) {
+	if len(d.PlayerIDs) > 0 {
+		return func(o diagnose.Observation) bool {
+			return slices.Contains(d.PlayerIDs, players.ID(o.DeviceID, o.Client))
+		}, nil
+	}
+	i, ok := s.profile(d.ProfileID)
+	if !ok {
+		return func(diagnose.Observation) bool { return false }, nil
+	}
+	hears, err := s.reportHears(s.cfg.Profiles[i], &d)
+	if err != nil {
+		return nil, err
+	}
+	ps, err := s.playerList()
+	if err != nil {
+		return nil, err
+	}
+	notMine := map[string]bool{}
+	for _, p := range ps {
+		notMine[p.ID] = p.State == players.StateNotMine
+	}
+	return func(o diagnose.Observation) bool { return !notMine[players.ID(o.DeviceID, o.Client)] && hears(o) }, nil
+}
+
+// TestHears is testHears by player id, as things stand now: a stored sighting is
+// judged by it again when it is answered.
+func (s *Server) TestHears(deviceID string) (func(playerID string) bool, error) {
+	d, err := s.cfg.Devices.Device(deviceID)
+	if err != nil {
+		return nil, err
+	}
+	hears, err := s.testHears(d)
+	if err != nil {
+		return nil, err
+	}
+	ps, err := s.playerList()
+	if err != nil {
+		return nil, err
+	}
+	heard, err := s.playersHeard(&d)
+	if err != nil {
+		return nil, err
+	}
+	known := map[string]players.Player{}
+	for _, p := range ps {
+		known[p.ID] = p
+	}
+	return func(id string) bool {
+		p, ok := known[id]
+		if len(d.PlayerIDs) > 0 || !ok { // of a player no longer listed only its binding is known
+			return heard(id)
+		}
+		return hears(diagnose.Observation{DeviceID: p.DeviceID, Client: p.Client})
+	}, nil
+}
+
+// BindSeenPlayer binds the player a test was seen on to a device that has none
+// bound: the person has just said the film played right on that device. A device
+// with a player bound, and a player bound elsewhere, stay as they are.
+func (s *Server) BindSeenPlayer(deviceID, playerID string) error {
+	d, err := s.cfg.Devices.Device(deviceID)
+	if err != nil || len(d.PlayerIDs) > 0 {
+		return err
+	}
+	_, err = s.cfg.Devices.UpdateDevice(deviceID, store.DeviceChange{PlayerIDs: &[]string{playerID}}, s.now())
+	return err
 }
 
 // devicePlayers is the set of players bound to a device now.

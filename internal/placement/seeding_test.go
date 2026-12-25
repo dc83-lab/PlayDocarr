@@ -21,7 +21,7 @@ func TestSeedingQuiet(t *testing.T) {
 		{Seeding{}, 1, true}, {Seeding{}, 2, false}, {Seeding{}, 0, false}, // not asked: the link rule
 		{qNo, 1, true}, {qNo, 3, true}, {qNo, 0, true}, // qBittorrent's "not seeding" counts with another link
 		{qYes, 1, false}, {hint, 1, false}, // any seeding holds
-		{unknown, 1, true}, {unknown, 2, false}, // not known: the link rule
+		{unknown, 1, false}, {unknown, 2, false}, // qBittorrent cannot be read: one link says nothing
 		{Seeding{State: SeedingNo, Source: SourceLinks}, 1, true},
 	}
 	for _, c := range cases {

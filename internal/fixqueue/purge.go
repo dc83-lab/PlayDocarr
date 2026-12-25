@@ -37,6 +37,7 @@ import (
 	"github.com/dc83-lab/playdocarr/internal/analysis"
 	"github.com/dc83-lab/playdocarr/internal/fix"
 	"github.com/dc83-lab/playdocarr/internal/fsops"
+	"github.com/dc83-lab/playdocarr/internal/placement"
 	"github.com/dc83-lab/playdocarr/internal/purge"
 	"github.com/dc83-lab/playdocarr/internal/swap"
 )
@@ -164,6 +165,8 @@ type purgeSetup struct {
 	roots []string
 	days  map[string]int
 	held  map[string]string
+	// paused are the roots whose held originals stay (Config.OriginalsPaused).
+	paused map[string]bool
 	// consent is when each configured root's purge consent was given
 	// (placement AutoPurge), by the root as configured; a root without it
 	// is absent.
@@ -572,6 +575,7 @@ func (w *Worker) recheckAfterRead(s purgeSetup, run *PurgeRun, c purge.Candidate
 // before each name: its retention days and when its purge consent was given
 // (nil without it), or why they could not be read.
 type rootSettings struct {
+	paused  bool // its held originals stay
 	days    int
 	consent *PurgeConsent
 	err     error
@@ -592,7 +596,7 @@ func (w *Worker) settingsNow() map[string]rootSettings {
 			out[r] = rootSettings{err: err}
 			continue
 		}
-		rs := rootSettings{days: ps.RetentionDays}
+		rs := rootSettings{days: ps.RetentionDays, paused: w.originalsPaused(ps)}
 		if c, ok := w.purgeConsentOf(ps); ok {
 			rs.consent = &c
 		}
@@ -629,6 +633,8 @@ func (w *Worker) settingsChanged(s purgeSetup, now map[string]rootSettings, run 
 		}
 		return "the settings of the library " + root + " could not be read again before the next name (" + why +
 			"); nothing more was removed", PurgeStopFailed
+	case c.Kind == swap.PurgeHeldOriginal && cur.paused:
+		return originalsPausedWhy + "; nothing more was removed in the library " + root, PurgeStopSettingsChanged
 	case needConsent && (cur.consent == nil || !cur.consent.Since.Equal(*run.Consent) || !cur.consent.covers(c.Kind)):
 		return "the automatic purge consent of the library " + root + " was withdrawn or given anew during the run; " +
 				"nothing more was removed there, the next run plans under the library's settings as they are now",
@@ -790,7 +796,7 @@ func nextEligible(items []purge.Candidate, tried, allowed map[string]bool) (purg
 // root's probe, outside the worker's lock (both may read the database or the
 // disk).
 func (w *Worker) purgeSetup(probe bool) purgeSetup {
-	s := purgeSetup{days: map[string]int{}, held: map[string]string{}, consent: map[string]PurgeConsent{}}
+	s := purgeSetup{days: map[string]int{}, held: map[string]string{}, paused: map[string]bool{}, consent: map[string]PurgeConsent{}}
 	s.problem, s.problemErr = w.problemsNow()
 	s.kinds = w.kindsNow()
 	s.seen = w.seenNow()
@@ -809,6 +815,7 @@ func (w *Worker) purgeSetup(probe bool) purgeSetup {
 				for _, f := range forms {
 					s.days[f] = ps.RetentionDays
 				}
+				s.paused[r] = w.originalsPaused(ps)
 				if c, ok := w.purgeConsentOf(ps); ok {
 					s.consent[r] = c
 				}
@@ -826,6 +833,13 @@ func (w *Worker) purgeSetup(probe bool) purgeSetup {
 	}
 	return s
 }
+
+func (w *Worker) originalsPaused(ps placement.Settings) bool {
+	return w.cfg.OriginalsPaused != nil && w.cfg.OriginalsPaused(ps)
+}
+
+// originalsPausedWhy is why a held original stays after a no.
+const originalsPausedWhy = "you answered no to replacing files, so originals kept from before stay"
 
 // purgeItems builds the plan and holds back every eligible name on a root
 // the setup holds or a fix runs on now. The caller holds w.mu.
@@ -890,7 +904,10 @@ func (w *Worker) purgeItems(s purgeSetup) ([]purge.Candidate, error) {
 			items[i].State, items[i].Reason = purge.Waiting, s.held[root]
 		case problemHold(s, c) != "":
 			items[i].State, items[i].Reason = purge.Waiting, problemHold(s, c)
+		case c.Kind == swap.PurgeHeldOriginal && s.paused[root]:
+			items[i].State, items[i].Reason, items[i].Due = purge.Waiting, originalsPausedWhy, true
 		case root == running:
+			items[i].Due = true
 			items[i].State, items[i].Reason = purge.Waiting, fmt.Sprintf("%q is being fixed on this library root now; the purge waits until it ends", w.cur.rec.Title)
 		}
 	}

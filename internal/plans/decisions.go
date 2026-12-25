@@ -291,11 +291,11 @@ func (s *Service) closeDecisions(kind, planID, fixID, resolution string, by Acto
 		}
 		// A test's direct sighting on an app no longer bound is set aside as
 		// it closes, so its record and the shadow tally do not count it.
-		bound, known := s.decisionBound(decisionOf(r))
+		counts, known := s.decisionCounts(decisionOf(r))
 		got, err := s.cfg.Store.ResolveDecision(r.ID, s.cfg.Now(), func(cur store.DecisionRow) (json.RawMessage, error) {
 			var b decisionBody
 			_ = json.Unmarshal(cur.Body, &b)
-			if known && b.Seen != nil && b.Seen.dropUnbound(bound) {
+			if known && b.Seen != nil && b.Seen.dropUnbound(counts) {
 				b.Seen.settle()
 			}
 			who := by

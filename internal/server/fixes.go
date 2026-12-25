@@ -691,7 +691,7 @@ func (s *Server) queueFixes(w http.ResponseWriter, r *http.Request) {
 	}
 	if !ws.LosslessConsent.Granted {
 		writeErr(w, 409, "consent_required",
-			"lossless fixes need the one-time consent first: Settings → Fixing → allow lossless fixes")
+			"lossless fixes need the one-time consent first: Settings → Schedule & storage → allow lossless fixes")
 		return
 	}
 	if err := s.FixGate(r.Context()); err != nil {
@@ -961,6 +961,11 @@ func (s *Server) clearFixQueue(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 503, "fixes_unavailable", "this server runs without fixes")
 		return
 	}
+	// First, so that a yes does not queue the next film meanwhile.
+	if err := s.pauseAnswer(); err != nil {
+		writeErr(w, 500, "store_error", err.Error())
+		return
+	}
 	n, err := s.cfg.Fixes.Stop()
 	if err != nil {
 		writeErr(w, 500, "store_error", err.Error())
@@ -974,6 +979,7 @@ func (s *Server) clearFixQueue(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	s.wakeAnswer()
 	writeJSON(w, 200, map[string]any{"dropped": n})
 }
 

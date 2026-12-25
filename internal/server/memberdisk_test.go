@@ -206,7 +206,7 @@ func TestUIMemberDiskSwitch(t *testing.T) {
 			t.Errorf("no way to check a pool's disks again: %q", want)
 		}
 	}
-	for _, want := range []string{"${memberDiskHTML(l, pv.replace_enabled)}", "if (md && !md.disabled) body.member_disk_replace = md.checked;",
+	for _, want := range []string{"${memberDiskHTML({settings: o, member_disk: o.member_disk, root: o.root}, o.replace_enabled)}", "if (md && !md.disabled) json.member_disk_replace = md.checked;",
 		"${esc(cap1(l.placement_note))}", "${poolPlace(r)}", "${poolPendingLine(wk)}", "const v = wk.pool_visibility;",
 		"${poolPlace(x)}", "esc(cap1(x.placement_note))", "On the pool's disk ${esc(r.disk)}."} {
 		if !strings.Contains(js, want) {

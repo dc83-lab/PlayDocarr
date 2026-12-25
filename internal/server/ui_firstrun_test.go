@@ -140,65 +140,42 @@ func TestFirstRunThroughTheServer(t *testing.T) {
 	}
 }
 
-// The page's side of the first run: where it starts, how it resumes and
-// stops, what each step calls, and that untrusted names never become HTML.
+// The page's side of the first run: four screens, where they start and resume, and that untrusted names
+// never become HTML.
 func TestUIFirstRunWizard(t *testing.T) {
-	s := srv("")
-	defer s.Close()
-	js := get(t, s.URL, "/app.js")
+	js := readUI(t)
 	mustContain(t, "app.js", js,
-		"const WSTEPS = ['Your account', 'Media server', 'Your device', 'Forecast', 'What we found', 'Originals', 'Test fixes', 'Tell me when it is ready'];",
-		// Only the owner's very first visit, with no media server and set-up never put off, starts here.
-		"const firstRunDue = ms => !!S.settings && S.me.role === 'owner' && ms.source === 'none' && ms.editable !== false && !store.get(SETUP_KEY);",
+		"const WSTEPS = ['Account', 'Media server', 'Device', 'Files'];",
+		// The owner's visit with no media server starts here.
+		"const firstRunDue = ms => !!S.settings && S.me.role === 'owner' && ms.source === 'none' && ms.editable !== false;",
 		"if (firstRunDue(ms)) { history.replaceState(history.state, '', '#/setup'); return route(); }",
-	)
-	page := slice(t, js, "screens.setup = async v => {", "\n};\n")
-	mustContain(t, "screens.setup", page,
+		"const r = await api('/settings/media-server', {method: 'PUT', json: {kind: ($('#mkind') || {}).value, url: $('#murl').value, api_key: $('#mkey').value}});")
+	mustContain(t, "screens.setup", slice(t, js, "screens.setup = async v => {", "\n};\n"),
+		// Someone else is told why they cannot act.
+		"if (S.me.role !== 'owner') {",
 		// Resumes at the first step not done; a later step cannot be opened early.
-		"first = st.done.findIndex(x => !x), open = first < 0 ? WASK : first;", "if (at > 0 && at < 6)",
-		"Math.max(0, Math.min(Math.floor(+q.get('s')) || 0, open))",
-		// Someone else sees the steps and why they cannot act.
-		"if (S.me.role !== 'owner') {", "${settingsOff()} Setting up is the owner's",
-		// Putting it off leaves the server report-only; Home stops sending the owner here.
-		"leaveSetup(store.get(SETUP_KEY) || 'later')",
-	)
-	state := slice(t, js, "async function wizardState() {", "\n}\n")
-	mustContain(t, "wizardState", state,
-		"const done = [true, ms.source !== 'none', deviceStepDone(), forecastDone, !!rep, !!libs && libs.some(libAnswered), !!(first || {}).allowed, false];",
-		"api('/settings/originals')", "api('/filesystem-probes')", "rep = await latestReport();")
-	mustContain(t, "app.js", js,
-		// 1) the same "Test and save" as Settings; a good save stays and shows what it reached.
-		"1: v => wireServer(() => screens.setup(v), r => { WIZCONN = r.connected_to || ''; wizardAt(1); }),",
-		"const r = await api('/settings/media-server', {method: 'PUT', json: {kind: ($('#mkind') || {}).value, url: $('#murl').value, api_key: $('#mkey').value}});",
-		"wireServer(() => screens.settings(v));",
-		// 2) a player seen, or the catalogue; posted as a named device.
-		"try { await api('/devices', {method: 'POST', json}); S.report = null; await loadDevices(); wizardNext(); }",
-		"if (sel && sel.value) json.player_ids = [sel.value];",
-		// 4) here is what we found; the path map only when paths do not match.
-		// The check stays on step 4, so the report and the path check are read first.
-		"4: wireWizReport,", `id="wnext" href="#/setup?s=5">Continue →</a>`,
-		"try { await newReport(); wizardAt(4); }", "const wizardAt = n => { const h = '#/setup?s=' + n;",
-		"find(x => x.env === 'PLAYDOCARR_PATH_MAP')", // Only paths are compared: the line does not claim the files are there.
-		"if (!out.length) return `<div class=\"card small ok\">✓ Every file the media server names lies under your library folders. Whether each file is really there is checked when it is analysed",
-		// 5) the originals choice of Settings, moving on once saved.
-		`<button id="wstop" class="ghost">Not now — keep reporting only</button>`,
-		"5: v => { wireOriginalsChoice(v, wizOriginalSaved); wireWizStop(); },", "6: wireWizConsent,", "7: wireWizAlert,",
-		"originalsChoiceHTML(l, (st.o || {}).suggested_keep_days, {first: true})",
-		"function wireOriginalsChoice(v, after = async () => { await screens.settings(v); $('#s-libraries').scrollIntoView(); }) {",
-	)
-	// Player and app names are untrusted: the device step sets them as text only.
+		"open = ms.source === 'none' ? 1 : !deviceStepDone() ? 2 : 3;", "Math.min(q.has('s') ? Math.floor(+q.get('s')) || 1 : open, open)",
+		"wireServer(() => screens.setup(v), r => { WIZCONN = r.connected_to || ''; wizardAt(2); });",
+		// The question is the last screen; saving it opens Home.
+		"askQuestion($('#wstep'), rv, {back: '#/setup?s=2'}, () => { location.hash = '#/home'; });")
 	dev := slice(t, js, "function wireWizDevice() {", "\n}\n")
-	mustContain(t, "wireWizDevice", dev, "for (const p of list) g.append(new Option(words(p), p.id));",
-		"p => `${p.device || 'unnamed device'}", "k => `${k.device || 'unnamed device'}")
+	mustContain(t, "wireWizDevice", dev, "new Option(`${p.device || 'unnamed device'} — ${p.client || 'app'}`, 'p:' + p.id)", "await api('/devices', {method: 'POST', json});",
+		"$('#wmsg').textContent = e.message;")
 	if strings.Contains(dev, "innerHTML") {
 		t.Error("the device step writes player names as HTML")
 	}
-	// Every path the page shows is escaped.
-	paths := slice(t, js, "function pathCheckHTML(rep, roots) {", "\n}\n")
-	mustContain(t, "pathCheckHTML", paths, "<code>${esc(out[0])}</code>", "<code>${esc(r)}</code>")
+	var out struct{ Before, After, Device string }
+	runUI(t, `
+globalThis.fetch = async () => new Response('{}', {headers: {'Content-Type': 'application/json'}});
+const ms = S.settings.media_server; out = {After: wizServer()}; S.settings.media_server = {source: 'none'}; out.Before = wizServer(); S.settings.media_server = ms;
+WIZCONN = 'Home <10>'; out.Device = await wizDevice();
+`, &out)
+	mustContain(t, "a connected server", out.After, "Keep the current one")
+	mustNotContain(t, "no server yet", out.Before, "Keep the current one")
+	mustContain(t, "the device step", out.Device, "✓ Connected to Home &lt;10&gt;", `role="status"`)
 }
 
-// The first run's server step shows the tested-setups table, built from the
+// Devices shows the tested-setups table, built from the
 // setups GET /profiles serves; profile text is data and goes through esc.
 func TestUIFirstRunTestedSetups(t *testing.T) {
 	s := srv("")
@@ -207,8 +184,6 @@ func TestUIFirstRunTestedSetups(t *testing.T) {
 	mustContain(t, "app.js", js,
 		"S.setups = p.value.setups || [];",
 		"const SETUPS_WORDS = 'A row tested on one device is a forecast for yours until playback there confirms it.';")
-	step := slice(t, js, "function wizServer(st) {", "\n}\n")
-	mustContain(t, "wizServer", step, "<summary>Which servers and devices are tested?</summary>${setupsHTML()}")
 	tbl := slice(t, js, "function setupsHTML() {", "\n}\n")
 	mustContain(t, "setupsHTML", tbl,
 		"const rows = S.setups || [];",

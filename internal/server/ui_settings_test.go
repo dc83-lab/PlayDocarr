@@ -11,33 +11,26 @@ func settingsBlock(t *testing.T, js string) string {
 	return slice(t, js, "// ---- Settings ----", "// ---- Help ----")
 }
 
-// Settings (design product-surface-v1 §2, §3) has the seven sections in order,
-// and every link into Settings anywhere on the page names an anchor that exists.
+// Settings shows two cards; everything else is a closed group under "Show advanced", in order, and every
+// link into Settings anywhere on the page names a part that exists.
 func TestUISettingsSections(t *testing.T) {
 	s := srv("")
 	defer s.Close()
 	js := get(t, s.URL, "/app.js")
 	mustContain(t, "app.js", js,
-		"const SECTIONS = [['s-connections', 'Connections'], ['s-libraries', 'Libraries'], ['s-fixing', 'Fixing'], ['s-access', 'Agents & access'], ['s-cleanup', 'Cleanup'], ['s-sharing', 'Share results'], ['s-system', 'System']];")
+		"const SECTIONS = [['s-libraries', 'Libraries'], ['s-fixing', 'Schedule & storage'], ['s-alerts', 'Alerts'], ['s-access', 'Agents & access'], ['s-cleanup', 'Cleanup'], ['s-sharing', 'Share results'], ['s-system', 'System']];")
 	page := slice(t, js, "screens.settings = async v => {", "\n};\n")
-	last := -1
-	for _, id := range []string{"s-connections", "s-libraries", "s-fixing", "s-access", "s-cleanup", "s-sharing", "s-system"} {
-		i := strings.Index(page, `<section id="`+id+`">`)
-		if i < 0 {
-			t.Errorf("Settings has no section %s", id)
-			continue
+	groups := map[string]bool{}
+	for _, m := range regexp.MustCompile(`\['(s-[a-z]+)', `).FindAllStringSubmatch(slice(t, js, "const SECTIONS = [", ";"), -1) {
+		groups[m[1]] = true
+		if !strings.Contains(page, "'"+m[1]+"': ") {
+			t.Errorf("the group %s has no body", m[1])
 		}
-		if i < last {
-			t.Errorf("section %s is out of order", id)
-		}
-		last = i
 	}
-	// The page's own links (index.html: the mode badge) count as much as app.js's.
 	html := get(t, s.URL, "/")
-	mustContain(t, "index.html", html, `<a id="mode" class="badge" href="#/settings?a=s-fixing"`)
 	for name, src := range map[string]string{"app.js": js, "index.html": html} {
 		for _, m := range regexp.MustCompile(`#/settings\?a=([a-z0-9-]+)`).FindAllStringSubmatch(src, -1) {
-			if !strings.Contains(js, `id="`+m[1]+`"`) && !strings.Contains(html, `id="`+m[1]+`"`) {
+			if !groups[m[1]] && !strings.Contains(js, `id="`+m[1]+`"`) && !strings.Contains(html, `id="`+m[1]+`"`) {
 				t.Errorf("%s links #/settings?a=%s, but no element has that id", name, m[1])
 			}
 		}
@@ -47,12 +40,10 @@ func TestUISettingsSections(t *testing.T) {
 			}
 		}
 	}
-	// Connections carries the media server, Radarr, Sonarr and qBittorrent, and notifications.
 	mustContain(t, "Settings", page,
-		"<section id=\"s-connections\"><h2>Connections</h2><div id=\"s-connover\">${connOverviewHTML(cv)}</div>${serverHTML()}<div id=\"s-arr\">${arrBox}</div><div id=\"s-notify\">",
+		"id=\"s-connections\"><h2>Connections</h2>${serverHTML()}<div id=\"s-arr\">", "id=\"s-replace\"></section>",
 		"api('/settings/connections')", "if (cv) wireConnections(cv);",
 		"await drawAccess();\n  await drawCleanup(ov);\n  await drawSharing();")
-	mustContain(t, "app.js", js, `<div id="s-server"><h3>Media server</h3>`)
 	if strings.Contains(js, "Not offered in this version: the service does not connect to them yet") {
 		t.Error("app.js still says Radarr, Sonarr and qBittorrent are not offered")
 	}
@@ -68,18 +59,14 @@ func TestUISettingsAdvancedToggle(t *testing.T) {
 	mustContain(t, "Settings", block,
 		"const ADVANCED = 'dpd_settings_advanced';",
 		"adv = store.get(ADVANCED) === '1'",
-		`<input type="checkbox" id="advtog" ${adv ? 'checked' : ''}> Show advanced`,
-		"h += `<div id=\"settings\"${adv ? ' class=\"showadv\"' : ''}>`;",
-		"tog.onchange = () => { store.set(ADVANCED, tog.checked ? '1' : ''); $('#settings').classList.toggle('showadv', tog.checked); };",
+		`<button id="advtog" class="link" aria-expanded="${adv}" aria-controls="settings">`, `<div id="settings" class="${adv ? '' : 'hide'}">`,
+		"$('#settings').classList.toggle('hide') === false; store.set(ADVANCED, on ? '1' : '');",
 		// What it hides: the scratch reserve, the replace details, the container settings.
 		`<div class="adv"><label for="wkfactor">`, `<details class="sect adv">`, `<div class="adv"><h3>Container settings</h3>`)
-	if n := strings.Count(block, "store.set(ADVANCED"); n != 1 {
+	if n := strings.Count(block, "store.set(ADVANCED, on"); n != 1 {
 		t.Errorf("the toggle is stored %d times", n)
 	}
-	css := get(t, s.URL, "/app.css")
-	if !strings.Contains(css, "#settings:not(.showadv) .adv{display:none}") {
-		t.Error("app.css does not hide .adv while advanced is off")
-	}
+
 }
 
 // A disabled control always says why (design §2): every disabled attribute the
@@ -97,6 +84,10 @@ func TestUISettingsDisabledSaysWhy(t *testing.T) {
 			continue
 		}
 		n++
+		// The two cards: the page's first line says why, for all of their buttons at once.
+		if regexp.MustCompile(`\$\{(off|settingsOff\(\)) \? 'disabled'`).MatchString(line) {
+			continue
+		}
 		if !strings.Contains(line, "disabledHint(") && !strings.Contains(line, "not available: ") {
 			t.Errorf("a disabled control without its reason: %s", strings.TrimSpace(line))
 		}
@@ -107,8 +98,8 @@ func TestUISettingsDisabledSaysWhy(t *testing.T) {
 	mustContain(t, "Settings", block,
 		"const settingsOff = () => S.me.role === 'owner' ? '' : 'Only the owner changes settings'",
 		"const saveButton = (attr, label) => { const off = settingsOff(); return `<button ${attr} ${off ? 'disabled' : ''}>${label}</button>${disabledHint(off)}`; };",
-		"if (off) h += `<div class=\"card banner small\">${off} Everything here shows what is in force.</div>`;",
-		"const mOff = m.editable === false ? 'This server takes its connection from the container settings only.' : settingsOff();",
+		"<h1>Settings</h1>${off ? `<p class=\"mut\">${off}</p>` : ''}",
+		"const mOff = m.editable === false ? 'This server takes its connection from the container settings only.' : settingsOff(), open",
 		// The kinds of fix are not switches here, and each says why.
 		"<input type=\"checkbox\" disabled ${on ? 'checked' : ''}> ${esc(FIXNAME[k][0])}</label> ${disabledHint(why)}",
 		// The remux is on by default, and Fixing says how to turn it off.
@@ -137,23 +128,19 @@ func TestUISettingsOriginalsChoice(t *testing.T) {
 	mustContain(t, "Settings", block,
 		"api('/settings/originals')",
 		"const KEEPDAYS = [0, 3, 14];",
-		"${originalsChoiceHTML(origs[l.id], (ov || {}).suggested_keep_days, {report: true, kbOff})}",
+		"${originalsChoiceHTML(origs[l.id], (ov || {}).suggested_keep_days, kbOff)}",
 		"<legend>What happens to the original of a fixed film</legend>",
 		"value=\"report_only\" ${c.choice === 'report_only' ? 'checked' : ''}> Report only</label>",
 		"value=\"keep_both\" ${c.choice === 'keep_both' ? 'checked' : ''} ${kbOff ? 'disabled' : ''}> Keep both</label>",
 		"value=\"replace\" ${c.choice === 'replace' ? 'checked' : ''} ${rOff ? 'disabled' : ''}> Replace the original with the copy</label> ${disabledHint(rOff)}",
-		"const rOff = o.replace_enabled ? '' : REPLACE_LATER, kbOff = c.choice === 'keep_both' ? '' : opts.kbOff || '';",
+		"const rOff = o.replace_enabled ? '' : REPLACE_LATER, kbOff = c.choice === 'keep_both' ? '' : whyNotBoth;",
 		"${n === 0 ? 'delete at once' : plural(n, 'day')}",
 		`data-odays value="${custom ? esc(days) : ''}"`,
-		"By choosing replace you agree that the service deletes the original by itself, without asking again, once this time is up and the copy has played directly on your device with nobody reporting a problem. Until then it stays and takes its space.",
-		"A film still seeding keeps its original until seeding ends. A deleted original cannot come back.",
-		"This library only reports now. Saving a choice says what happens to an original; it starts nothing by itself.",
+		"By choosing replace you agree that the service deletes the original by itself, without asking again, once this time is up, the copy has played directly on your device and seeding has ended. A deleted original cannot come back.",
 		"api('/settings/originals/' + encodeURIComponent(id), {method: 'PUT', json})",
 		"json.keep_original_days = +(d === 'custom' ? n.value : d);",
 		"'Choose how long to keep the original.'",
 	)
-	// The first run asks keep both or replace only: its own button is the report-only answer.
-	mustContain(t, "app.js", js, "originalsChoiceHTML(l, (st.o || {}).suggested_keep_days, {first: true})")
 	// The page's call is the owner's route, and replace is refused while the gate is shut.
 	spec := get(t, s.URL, "/api/v1/openapi.yaml")
 	i := strings.Index(spec, "  /settings/originals/{root}:")
@@ -173,7 +160,7 @@ func TestUISettingsCleanup(t *testing.T) {
 		"<code>${esc(l.root)}</code> — ${o.auto_purge",
 		"by your choice to replace originals",
 		"only a run you start below deletes anything",
-		"Changed only in Libraries, by the owner in person. An agent can never start or allow a purge.",
+		"Changed in Libraries by the owner; an agent can never start or allow a purge.",
 		"Nothing to clean up: this server runs without fixes, so it keeps no hidden copies.")
 }
 
@@ -256,7 +243,7 @@ func TestUISettingsNotificationKinds(t *testing.T) {
 			t.Errorf("KIND has no words for the event kind %q", k)
 		}
 	}
-	mustContain(t, "KIND", kinds, "seeding: 'Copies waiting for seeding to end, and waits that ended — batched, at most one message an hour'")
+	mustContain(t, "KIND", kinds, "seeding: 'Copies waiting for seeding to end'")
 	mustContain(t, "app.js", js,
 		"<input type=\"checkbox\" data-kind=\"${esc(k)}\" ${ev.includes(k) ? 'checked' : ''}> ${esc(KIND[k] || k)}${k === 'seeding' && !replaceOn() ? ' (not sent in this version: copies never replace originals yet)' : ''}</label>")
 }

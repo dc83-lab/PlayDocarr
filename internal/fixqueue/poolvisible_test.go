@@ -190,3 +190,49 @@ func TestRunPoolVisibleNeedsTheGate(t *testing.T) {
 	cancel()
 	<-ended
 }
+
+// The next fix stays back until the watcher has looked once at the film replaced
+// last: a look that waits for a whole fix holds the question about the film too.
+func TestNextFixWaitsForTheFirstLook(t *testing.T) {
+	r, j, sw, _ := visibleRig(t, "a-1")
+	r.enqueue(r.film("next.mkv", 10))
+	ready := func() bool {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		time.AfterFunc(50*time.Millisecond, cancel) // ends the wait of a fix that stays back
+		_, _, _, _, ok := r.w.ready(ctx)
+		if ok {
+			r.lane.Release(LaneName)
+		}
+		return ok
+	}
+	if ready() {
+		t.Fatal("the next fix started before the look")
+	}
+	if !r.waitingFor(WaitOtherWork)() {
+		t.Fatalf("%+v", r.w.Status().Waiting)
+	}
+	sw.confirm = routeAnswer(func(m *swap.MemberRoute) { m.VisibleNote = "a program may hold the old file open" })
+	r.w.poolVisibleTurn(context.Background())
+	if len(sw.asked) != 1 {
+		t.Fatalf("the waiting fix kept the watcher from its look: %v", sw.asked)
+	}
+	if rec := j.get("a-1"); rec.Member.VisibleNote == "" {
+		rec.Member.VisibleNote = "a program may hold the old file open"
+		j.Save(rec)
+	}
+	if !ready() {
+		t.Fatal("one look did not end the wait")
+	}
+}
+
+func TestNextFixWaitsTenMinutesAtMost(t *testing.T) {
+	r, _, _, _ := visibleRig(t, "a-1")
+	if !r.w.visibleFirst() {
+		t.Fatal("does not wait for a file nobody looked at")
+	}
+	r.clk.Advance(visibleFirstFor)
+	if r.w.visibleFirst() {
+		t.Fatal("the queue stands still for a look that does not come")
+	}
+}

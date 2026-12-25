@@ -342,7 +342,7 @@ func TestPlayedRightNotSeenStaysOpenAndReleaseUntestedRemembersNotTested(t *test
 		name, reason, words string
 		see                 func(r *rig, rec fixqueue.Record)
 	}{
-		{"nothing seen", UnconfirmedNotSeen, "could not see whether it played directly", func(*rig, fixqueue.Record) {}},
+		{"nothing seen", UnconfirmedNotSeen, "Not seen playing on your device yet", func(*rig, fixqueue.Record) {}},
 		{"only the original", UnconfirmedOriginal, "played the original, not the new copy", func(r *rig, rec fixqueue.Record) {
 			r.svc.TestSeen(rec, SeenOriginal, Sighting{PlayerID: "box-app", Client: "App", At: r.clock()})
 		}},
@@ -667,5 +667,119 @@ func TestAdviceBySymptom(t *testing.T) {
 	}
 	if ValidSymptom("") || !ValidSymptom(SymptomCantFindCopy) {
 		t.Fatal("ValidSymptom")
+	}
+}
+
+// A device chosen by its TV profile has no player bound. The copy seen playing
+// directly on the profile's app backs the answer, and the answer binds that
+// player, so the device's memory of the kind counts from then on.
+func TestAnAnswerOnADeviceWithNoPlayerBindsTheOneSeen(t *testing.T) {
+	r, p, rec := twoKindPlan(t)
+	clients := []string{}
+	r.svc.cfg.BoundClients = func(string) ([]string, error) { return clients, nil }
+	hears := true
+	r.svc.cfg.Hears = func(string) (func(string) bool, error) {
+		return func(id string) bool { return hears && id == "box-app" }, nil
+	}
+	var bound []string
+	fail := errors.New("store")
+	r.svc.cfg.BindSeen = func(dev, player string) error {
+		if fail != nil {
+			return fail
+		}
+		bound = append(bound, dev+"/"+player)
+		clients = []string{"App"}
+		return nil
+	}
+	r.seenDirect(rec)
+	// While the player cannot be bound nothing passes.
+	if _, err := r.svc.ResolveWith(r.question(rec.ID).ID, Answer{Resolution: ResolutionPlayedRight}, owner); !errors.Is(err, fail) || r.recOf(p, "a").CanaryStatus() != fixqueue.CanaryWaiting {
+		t.Fatalf("passed with no player bound: %v", err)
+	}
+	fail = nil
+	// The player went to another device since: its sighting backs nothing here.
+	hears = false
+	if q := r.question(rec.ID); q.Seen.Direct != nil || len(q.Seen.Unbound) != 1 {
+		t.Fatalf("still counted: %+v", q.Seen)
+	}
+	hears = true
+	d := r.answer(r.question(rec.ID).ID, Answer{Resolution: ResolutionPlayedRight})
+	if d.State != store.DecisionResolved || r.recOf(p, "a").CanaryStatus() != fixqueue.CanaryPassed {
+		t.Fatalf("not confirmed: %+v", d)
+	}
+	if len(bound) != 1 || bound[0] != "dev1/box-app" {
+		t.Fatalf("bound %v", bound)
+	}
+	if st := r.status("dev1", fix.RecipeP7ToP81); st.State != KindConfirmed {
+		t.Fatalf("memory: %+v", st)
+	}
+}
+
+// Seen on another device only: the answer does not count, and says where.
+func TestPlayedRightNamesTheOtherDevice(t *testing.T) {
+	r, p, rec := twoKindPlan(t)
+	r.svc.TestSeen(rec, SeenElsewhere, Sighting{PlayerID: "x", Player: "Box B", Client: "App", At: r.clock()})
+	q := r.question(rec.ID)
+	if q.Seen == nil || q.Seen.Summary != SeenNothing || !q.Seen.PromptedAt.IsZero() {
+		t.Fatalf("a play elsewhere counted: %+v", q.Seen)
+	}
+	r.svc.updateSeen(rec.ID, func(s *Seen) bool { s.Device = "Living room TV"; return true })
+	d := r.answer(q.ID, Answer{Resolution: ResolutionPlayedRight})
+	if d.State != store.DecisionOpen || d.UnconfirmedReason != UnconfirmedNotSeen ||
+		d.UnconfirmedWords != "It played on Box B, not on Living room TV. Play it there, then answer." {
+		t.Fatalf("%+v", d)
+	}
+	if r.recOf(p, "a").CanaryStatus() != fixqueue.CanaryWaiting {
+		t.Fatal("the test passed")
+	}
+}
+
+// Another player of the same app does not stand in for the one that counts, and
+// a "played right" on it is refused.
+func TestAnotherPlayerOfTheAppDoesNotPass(t *testing.T) {
+	r, p, rec := twoKindPlan(t)
+	r.svc.cfg.BoundClients = func(string) ([]string, error) { return []string{"App"}, nil }
+	r.seenDirect(rec)
+	r.svc.cfg.Hears = func(string) (func(string) bool, error) { return func(id string) bool { return id == "other" }, nil }
+	d := r.answer(r.question(rec.ID).ID, Answer{Resolution: ResolutionPlayedRight})
+	if d.State != store.DecisionOpen || d.UnconfirmedReason != UnconfirmedNotSeen || r.recOf(p, "a").CanaryStatus() != fixqueue.CanaryWaiting {
+		t.Fatalf("%+v", d)
+	}
+}
+
+// Under a standing yes the films behind a passed test follow with no second
+// question; without it, or while fixes may not start, a person is asked.
+func TestAStandingYesReleasesTheRest(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		yes   bool
+		gate  error
+		asked int
+	}{{"yes", true, nil, 0}, {"no yes", false, nil, 1}, {"gate shut", true, errors.New("untested server"), 1}} {
+		t.Run(c.name, func(t *testing.T) {
+			r, p, rec := twoKindPlan(t)
+			r.svc.cfg.BoundClients = func(string) ([]string, error) { return []string{"App"}, nil }
+			r.svc.cfg.YesStands = func(dev string, largest int64) bool {
+				return c.yes && dev == p.DeviceID && largest == item(p, "c").Size
+			}
+			r.svc.cfg.ApproveGate = func() error { return c.gate }
+			r.seenDirect(rec)
+			r.answer(r.question(rec.ID).ID, Answer{Resolution: ResolutionPlayedRight})
+			if n := len(r.open(KindRelease, p.ID, "")); n != c.asked {
+				t.Fatalf("%d questions, want %d", n, c.asked)
+			}
+			p, err := r.svc.Get(p.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, id := range []string{"b", "c"} {
+				if held := item(p, id).State == ItemHeld; held != (c.asked == 1) {
+					t.Errorf("%s is %s", id, item(p, id).State)
+				}
+			}
+			if len(p.NowBatches) != 0 {
+				t.Error("released outside the fix hours")
+			}
+		})
 	}
 }

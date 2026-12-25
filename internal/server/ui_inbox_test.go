@@ -17,7 +17,7 @@ func TestUIHomeInbox(t *testing.T) {
 	js := get(t, s.URL, "/app.js")
 	over := slice(t, js, "screens.home = async v => {", "\n};\n")
 	for _, want := range []string{
-		"INMSG = null; INBOX = await inboxData();", "v.innerHTML = h;\n  drawInbox();",
+		"INMSG = null; INBOX = await inboxData();", "  drawInbox();",
 	} {
 		if !strings.Contains(over, want) {
 			t.Errorf("Home does not contain %q", want)
@@ -37,19 +37,12 @@ func TestUIHomeInbox(t *testing.T) {
 			t.Errorf("inboxData does not contain %q", want)
 		}
 	}
-	card := slice(t, js, "function inboxCard(d, p, fx) {", "\n}\n")
-	for _, want := range []string{
-		// Kind, linked to its page; device; file or plan; how long it waits.
-		"<a class=\"tt\" href=\"${decisionHref(d.id)}\">${esc(dkind(d))}</a>",
-		"'For ' + devName(p.device_id)", "esc(fx.title || fx.source_id)", "planSize(p)",
-		"waits ${esc(waited(d.created_at))}", "${esc(d.note)}",
-		// The buttons are the decision page's, limited to the card's answers.
-		"decisionButtons(d, cardAnswers(d, p, fx), p, fx)", "Its plan could not be read just now; open it to answer.", "<a href=\"${decisionHref(d.id)}\">See it in full →</a>",
-	} {
-		if !strings.Contains(card, want) {
-			t.Errorf("inboxCard does not contain %q", want)
-		}
-	}
+	card := slice(t, js, "function homeDecision(d, p, fx) {", "\n}\n")
+	mustContain(t, "homeDecision", card,
+		"esc(fx.title || fx.source_id)", "planSize(p)", "decisionButtons(d, first, p, fx)", "Its plan could not be read.",
+		// What is not asked at first sight is one press away, never dropped.
+		"<summary>More</summary>${more.length ? decisionButtons(d, more, p, fx) : ''}<a href=\"${decisionHref(d.id)}\">See it in full</a>",
+		"${d.unconfirmed_words ? `<p class=\"warn\" role=\"alert\">${esc(d.unconfirmed_words)}</p>` : ''}")
 	for _, want := range []string{
 		"const primary = lossyWaits ? 'lossless_only' : DPRIMARY[d.kind];",
 		"(plans[d.plan_id].decisions || []).some(x => x.id === d.id && x.state === 'open')",
@@ -83,7 +76,7 @@ func TestUIHomeInbox(t *testing.T) {
 	// No card shows a value from the server without esc().
 	for _, bad := range []string{"${d.note}", "${fx.title", "${d.kind}", "${d.id}"} {
 		if strings.Contains(card, bad) {
-			t.Errorf("inboxCard shows %s unescaped", bad)
+			t.Errorf("homeDecision shows %s unescaped", bad)
 		}
 	}
 	// The listed decisions carry their answers (the API adds them to GET /decisions).
@@ -113,8 +106,7 @@ func TestUIHomeInboxOldestFirstWithTrueCount(t *testing.T) {
 	}
 	html := slice(t, js, "function inboxHTML(ib) {", "\n}\n")
 	for _, want := range []string{
-		"ib.total > ib.ds.length ? `${ib.ds.length} of ${plural(ib.total, 'decision')}, those waiting longest` : plural(ib.ds.length, 'decision')",
-		"<h2>Needs you: ${count}</h2>",
+		"const d = ib.ds[0];", "<a href=\"#/decisions\">${plural(ib.total - 1, 'more question')}</a>",
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("inboxHTML does not contain %q", want)
@@ -128,28 +120,26 @@ func TestUIHomeInboxOldestFirstWithTrueCount(t *testing.T) {
 	}
 }
 
-// At phone width (390 px) the inbox is one card per row and the buttons take
-// the full width; wider screens put cards side by side.
-func TestUIHomeInboxOnPhones(t *testing.T) {
+// Long names never push a card wider than a phone.
+func TestUICardsHoldLongNames(t *testing.T) {
 	s := srv("")
 	defer s.Close()
-	css := get(t, s.URL, "/app.css")
-	for _, want := range []string{
-		".inbox{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr))",
-		".icard{min-width:0;overflow-wrap:anywhere}",
-	} {
-		if !strings.Contains(css, want) {
-			t.Errorf("app.css does not contain %q", want)
-		}
-	}
-	i := strings.Index(css, "@media (max-width: 600px){")
-	if i < 0 {
-		t.Fatal("app.css has no phone block")
-	}
-	phone := css[i : i+strings.Index(css[i:], "\n}\n")]
-	for _, want := range []string{"  .inbox{grid-template-columns:minmax(0,1fr)}", "  .icard .row button{flex:1 1 100%}"} {
-		if !strings.Contains(phone, want) {
-			t.Errorf("the phone block (390 px falls in it) does not contain %q", want)
-		}
-	}
+	mustContain(t, "app.css", get(t, s.URL, "/app.css"), ".card{overflow-wrap:anywhere}", "@media (max-width: 600px){")
+}
+
+// After "played right" the page says what follows: a card when one opened, the
+// films following by themselves when none did, and neither when that could not
+// be read.
+func TestUIPlayedRightSaysWhatFollows(t *testing.T) {
+	var out struct{ Card, Self, Unread, None string }
+	runUI(t, `
+const d = {id: 'd', kind: 'canary', plan_id: 'p', fix_id: 'f', recipe: 'k'};
+const held = {id: 'p', mode: 'test_first', items: [{source_id: 'b', recipe: 'k', state: 'held'}]}, done = {id: 'p', mode: 'test_first', items: []};
+const say = async (open, plan) => { resolveDecision = async () => ({state: 'resolved'}); openDecisions = async () => open; return (await answerDecision(d, 'played_right', plan, {})).text; };
+out = {Card: await say([{id: 'r', kind: 'release', plan_id: 'p', recipe: 'k'}], held), Self: await say([], held), Unread: await say(null, held), None: await say([], done)};
+`, &out)
+	mustContain(t, "a card opened", out.Card, "A new card asks")
+	mustContain(t, "none opened", out.Self, "follow by themselves in your fix hours")
+	mustNotContain(t, "not read", out.Unread, "follow by themselves")
+	mustContain(t, "nothing waits", out.None, "No other film")
 }

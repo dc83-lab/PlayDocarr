@@ -15,6 +15,10 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      # scripts/ui-budgets.sh drives the runner's Chrome from Node, which needs 22 for WebSocket.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       # The same one command a contributor runs locally, so CI cannot drift from it: secret gate,
       # gofmt, the third-party-notices check, vet (host, linux, acceptance tag) and every test.
       # The runner image ships python3, which the two Python checks need (standard library only).

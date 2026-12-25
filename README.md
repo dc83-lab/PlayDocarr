@@ -12,7 +12,7 @@ choose it, takes its place; you can undo it as long as the original is kept.
 ![Go 1.26](https://img.shields.io/badge/go-1.26-00ADD8)
 ![Status: early](https://img.shields.io/badge/status-early-orange)
 
-<p align="center"><img src="docs/screenshots/home.png" width="820" alt="Home: two decisions wait for the Living room TV — a test copy to check on the TV, and a lossy fix to approve"></p>
+<p align="center"><img src="docs/screenshots/home.png" width="820" alt="Home: one question about the test film with two answers, how many files the TV cannot play directly, and the fixed films with Undo"></p>
 
 ## Why
 Your media server transcodes when the device cannot play a file as it is: the picture is
@@ -50,7 +50,7 @@ never makes your library smaller.
 | Dolby Vision profile 7 (full enhancement layer) → 8.1 | the enhancement layer's picture data | only with your yes, per plan |
 
 ## What it changes on your disk
-Nothing until you allow fixes for a library on the page: every library starts as *report only*. With
+Nothing until you say *Yes, replace files* or allow fixes for a library: every library starts as *report only*. With
 *Keep both* it **adds** a copy next to the original — `Film (2020) - direct play.mkv` beside `Film
 (2020).mkv` — and your media server shows
 both as versions of one film. The copy appears only after it is verified: frames, duration,
@@ -106,7 +106,7 @@ Or with Docker Compose, as `compose.yaml`:
 ```yaml
 services:
   playdocarr:
-    image: ghcr.io/dc83-lab/playdocarr:latest   # or a version tag, e.g. :1.1.0
+    image: ghcr.io/dc83-lab/playdocarr:latest   # or a version tag, e.g. :1.2.0
     container_name: playdocarr
     restart: unless-stopped
     # Optional: run as the user that owns the library, so fixed copies are owned like the
@@ -135,11 +135,11 @@ learn what the filesystem allows ([operator guide](docs/operator-guide.md)).
 
 **First visit.** Open http://127.0.0.1:8787 within an hour of the first start. The page asks you to
 make the **owner account**: a name and a password you sign in with from then on, on any device. (Late?
-Restart the container and the offer is back while no account exists.) Then the
-set-up walks you through: connect your media server (its address and an API key; the page says
-where your server keeps the key and tests it before saving), name the device you watch on, check
-your library (one read, nothing changed), and for each library choose what happens to the
-original of a fixed film — or *Not now*, which keeps it report-only. Details: the
+Restart the container and the offer is back while no account exists.) Then
+three more screens: connect your media server (its address and an API key, tested before saving), pick
+the device you watch on, and answer one question: **replace the files your TV can't play?** *No* only
+lists them. *Yes* starts with one test film of each kind and waits until you say it played right.
+Details: the
 [user guide](docs/user-guide.md#first-run); every setting, running as your own user, upgrades and
 backup: the [operator guide](docs/operator-guide.md).
 
@@ -154,7 +154,7 @@ for file analysis, mkvmerge and mkvpropedit as well for fixes, hdr10plus_tool fo
 <td><img src="docs/screenshots/devices.png" width="400" alt="Devices: the Living room TV, the fixes it remembers as playing right, and the players seen on the media server"><br>Devices: what each device was seen to play.</td>
 <td><img src="docs/screenshots/library.png" width="400" alt="Library: 9 files will not play directly, each with its reason and fix type"><br>Library: every file, its reason and its fix.</td>
 </tr><tr>
-<td><img src="docs/screenshots/cleanup.png" width="400" alt="Settings, Cleanup: hidden undone copies, one waiting until its date and one eligible, and the button that deletes the eligible ones"><br>Cleanup: undone copies are deleted by a purge you start, or by themselves in a library where you agreed to it.</td>
+<td><img src="docs/screenshots/cleanup.png" width="400" alt="Settings, Cleanup: hidden undone copies, one waiting until its date and one that can go now"><br>Cleanup: undone copies are deleted by a purge you start, or by themselves in a library where you agreed to it.</td>
 <td><img src="docs/screenshots/share.png" width="400" alt="Settings, Share results: the report exactly as it would be posted, with no titles, paths or names"><br>Share results: opt-in, you see and post every report yourself.</td>
 </tr></table>
 
@@ -197,7 +197,9 @@ the device did. A curated profile makes the first report sharper — [add one](p
 or share what your players did ([how](docs/user-guide.md#sharing-what-your-players-did)).
 
 ## Replacing originals
-With *Replace*, a fixed film stops taking its space twice. It is off by default and chosen per library.
+With *Replace*, a fixed film stops taking its space twice. It is off by default.
+- **How.** Answer *Yes, replace files* once, in the first run or in Settings; a single library can differ
+  under *Show advanced*.
 - **When.** Film by film (recommended): a film that is not seeding is replaced at once; one that still
   seeds, or that nothing can tell about, gets a copy beside it and is replaced after seeding ends. Or every
   film at once: seeding goes on from the hidden original. The page counts how many films are in each group.
@@ -208,8 +210,8 @@ With *Replace*, a fixed film stops taking its space twice. It is off by default 
   links to the original, and the copy still matches its recorded checksum. Otherwise it stays, and
   Settings → Cleanup says why.
 - **Where it cannot.** Not in a library a torrent client seeds from directly, nor where the filesystem
-  refuses a safe swap. On a mergerfs pool you first turn on *Replace through the pool's disk*, and *Delete
-  original* is not available there. A changed file type, an added audio track and an SRT file always stay
+  refuses a safe swap. On a mergerfs pool the swap is made on the disk that holds the film, and *Delete
+  original* is not available. A changed file type, an added audio track and an SRT file always stay
   beside the original.
 
 This is new. Its safety test passes in CI on ext4, XFS, Btrfs and mergerfs pools; on real hardware it has run

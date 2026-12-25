@@ -79,8 +79,8 @@ func TestUIPicksProfilesFromTheOfferedOnes(t *testing.T) {
 		"S.offered = p.value.offered || null;",
 		"const offeredProfiles = keep => S.profiles.filter(p => !S.offered || S.offered.includes(p.id) || (keep && p.id === keep));",
 		"const profileOptions = sel => offeredProfiles(sel).map(",
-		"<select id=\"wprof\">${profileOptions(newProfile(confirmedProfile()))}</select>",
-		"if (pid && [...prof.options].some(o => o.value === pid)) prof.value = pid;",
+		"<select id=\"wprof\">${profileOptions('')}</select>", "group('TV profiles', offeredProfiles(),",
+		"known: !!pid && S.profiles.some(q => q.id === pid)",
 		"${offeredProfiles(p.profile_id).map(q =>",
 		"for (const p of offeredProfiles(chosen ? cur : '')) {")
 }

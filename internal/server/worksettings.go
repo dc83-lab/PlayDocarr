@@ -389,89 +389,10 @@ func (s *Server) putPlacementSettings(w http.ResponseWriter, r *http.Request) {
 // root's probe, while a save of other fields (the purge consent withdrawn, say)
 // goes through on a library that replaces already. The caller holds prefsMu.
 func (s *Server) savePlacement(w http.ResponseWriter, r *http.Request, root string, prev, ps placement.Settings, chosen bool) bool {
-	ps.Label = strings.TrimSpace(ps.Label)
-	ps = ps.StampConsent(prev, s.now()).StampAudioApproval(prev, s.now()).StampMemberDisk(prev, s.now())
-	if replaceEnabled() { // chosen while the gate is shut, it is confirmed once it opens
-		ps = ps.StampReplace(prev, s.now())
-	}
-	if !s.actor(r).Person() {
-		var fields []string
-		if ps.RetentionDays != prev.RetentionDays {
-			fields = append(fields, "retention_days")
-		}
-		if ps.AutoPurge != prev.AutoPurge {
-			fields = append(fields, "auto_purge")
-		}
-		if ps.AddAudioTracks != prev.AddAudioTracks {
-			fields = append(fields, "add_audio_tracks")
-		}
-		if ps.MemberDiskReplace != prev.MemberDiskReplace {
-			fields = append(fields, "member_disk_replace")
-		}
-		if len(fields) > 0 {
-			writeJSON(w, 403, map[string]any{"error": "person_only", "fields": fields,
-				"message": "how long the service keeps what it may delete, whether it deletes by itself, whether it adds audio tracks " +
-					"to a library's films and whether it replaces files through a pool's disk is the owner's choice in person: agents cannot change " +
-					"retention_days, auto_purge, add_audio_tracks or member_disk_replace; " +
-					"a person changes them from the web page, the CLI or the API"})
-			return false
-		}
-	}
-	if err := ps.Validate(); err != nil {
-		invalidSettings(w, err)
+	ps, no := s.judgePlacement(s.actor(r).Person(), root, prev, ps, chosen)
+	if no != nil {
+		no.write(w)
 		return false
-	}
-	// Side by side publishes the copy with a no-overwrite rename or link. A
-	// root whose stored probe saw the filesystem refuse both can never do it,
-	// so the preset is refused here rather than failing every fix later. A
-	// root not probed yet, or whose probe could not run, is not judged: the
-	// fix worker probes again before it writes.
-	if ps.Preset == placement.SideBySide {
-		rec, probed, err := s.StoredProbe(root)
-		if err != nil {
-			writeErr(w, 500, "store_error", "the filesystem probe of this library could not be read")
-			return false
-		}
-		if probed && rec.Error == "" && !rec.Capabilities.KeepBothAllowed() {
-			writeJSON(w, 409, map[string]any{"error": "preset_not_allowed", "fields": []string{"preset"},
-				"message": "side by side is not possible in this library: its filesystem refused both ways to add a file without overwriting (rename without replace and link); choose report only, or check the filesystem again"})
-			return false
-		}
-	}
-	if ps.MemberDiskReplace && !prev.MemberDiskReplace {
-		rec, probed, err := s.StoredProbe(root)
-		if err != nil {
-			writeErr(w, 500, "store_error", "the filesystem probe of this library could not be read")
-			return false
-		}
-		var p *RootProbe
-		if probed {
-			p = &rec
-		}
-		if why := memberDiskRefusal(p); why != "" {
-			writeJSON(w, 409, map[string]any{"error": "member_disk_not_possible", "fields": []string{"member_disk_replace"},
-				"message": "replacing through the pool's disk cannot be turned on for this library: " + why})
-			return false
-		}
-	}
-	// A replace preset needs a probe that allows it, so one the filesystem cannot
-	// do is never stored. A root not probed yet is refused too, except while the
-	// gate is shut: the preset cannot act then, whatever the filesystem can do.
-	if chosen && ps.Preset.IsReplace() {
-		rec, probed, err := s.StoredProbe(root)
-		if err != nil {
-			writeErr(w, 500, "store_error", "the filesystem probe of this library could not be read")
-			return false
-		}
-		var p *RootProbe
-		if probed {
-			p = &rec
-		}
-		if why := replaceRefusal(p, ps); why != "" && (probed || replaceEnabled()) {
-			writeJSON(w, 409, map[string]any{"error": "preset_not_allowed", "fields": []string{"preset"},
-				"message": "replacing originals is not possible in this library: " + why + "; choose keep both or report only, or check the filesystem again"})
-			return false
-		}
 	}
 	if err := s.saveDoc(settingPlacementPrefix+root, ps); err != nil {
 		writeErr(w, 500, "store_error", "the placement settings could not be saved")
@@ -488,4 +409,108 @@ func (s *Server) savePlacement(w http.ResponseWriter, r *http.Request, root stri
 		auditChanged(w, "member_disk_replace")
 	}
 	return true
+}
+
+// placementRefusal is why settings were not taken: an invalid field (err), or
+// a status with its body.
+type placementRefusal struct {
+	err    error
+	status int
+	body   map[string]any
+}
+
+func (n *placementRefusal) write(w http.ResponseWriter) {
+	if n.err != nil {
+		invalidSettings(w, n.err)
+		return
+	}
+	writeJSON(w, n.status, n.body)
+}
+
+// judgePlacement is savePlacement's judgement without the save: the settings
+// to store, stamped, or why they are refused. The caller holds prefsMu.
+func (s *Server) judgePlacement(person bool, root string, prev, ps placement.Settings, chosen bool) (placement.Settings, *placementRefusal) {
+	refuse := func(status int, body map[string]any) (placement.Settings, *placementRefusal) {
+		return prev, &placementRefusal{status: status, body: body}
+	}
+	unread := func() (placement.Settings, *placementRefusal) {
+		return refuse(500, map[string]any{"error": "store_error", "message": "the filesystem probe of this library could not be read"})
+	}
+	ps.Label = strings.TrimSpace(ps.Label)
+	ps = ps.StampConsent(prev, s.now()).StampAudioApproval(prev, s.now()).StampMemberDisk(prev, s.now())
+	if replaceEnabled() { // chosen while the gate is shut, it is confirmed once it opens
+		ps = ps.StampReplace(prev, s.now())
+	}
+	if !person {
+		var fields []string
+		if ps.RetentionDays != prev.RetentionDays {
+			fields = append(fields, "retention_days")
+		}
+		if ps.AutoPurge != prev.AutoPurge {
+			fields = append(fields, "auto_purge")
+		}
+		if ps.AddAudioTracks != prev.AddAudioTracks {
+			fields = append(fields, "add_audio_tracks")
+		}
+		if ps.MemberDiskReplace != prev.MemberDiskReplace {
+			fields = append(fields, "member_disk_replace")
+		}
+		if len(fields) > 0 {
+			return refuse(403, map[string]any{"error": "person_only", "fields": fields,
+				"message": "how long the service keeps what it may delete, whether it deletes by itself, whether it adds audio tracks " +
+					"to a library's films and whether it replaces files through a pool's disk is the owner's choice in person: agents cannot change " +
+					"retention_days, auto_purge, add_audio_tracks or member_disk_replace; " +
+					"a person changes them from the web page, the CLI or the API"})
+		}
+	}
+	if err := ps.Validate(); err != nil {
+		return prev, &placementRefusal{err: err}
+	}
+	// Side by side publishes the copy with a no-overwrite rename or link. A
+	// root whose stored probe saw the filesystem refuse both can never do it,
+	// so the preset is refused here rather than failing every fix later. A
+	// root not probed yet, or whose probe could not run, is not judged: the
+	// fix worker probes again before it writes.
+	if ps.Preset == placement.SideBySide {
+		rec, probed, err := s.StoredProbe(root)
+		if err != nil {
+			return unread()
+		}
+		if probed && rec.Error == "" && !rec.Capabilities.KeepBothAllowed() {
+			return refuse(409, map[string]any{"error": "preset_not_allowed", "fields": []string{"preset"},
+				"message": "side by side is not possible in this library: its filesystem refused both ways to add a file without overwriting (rename without replace and link); choose report only, or check the filesystem again"})
+		}
+	}
+	if ps.MemberDiskReplace && !prev.MemberDiskReplace {
+		rec, probed, err := s.StoredProbe(root)
+		if err != nil {
+			return unread()
+		}
+		var p *RootProbe
+		if probed {
+			p = &rec
+		}
+		if why := memberDiskRefusal(p); why != "" {
+			return refuse(409, map[string]any{"error": "member_disk_not_possible", "fields": []string{"member_disk_replace"},
+				"message": "replacing through the pool's disk cannot be turned on for this library: " + why})
+		}
+	}
+	// A replace preset needs a probe that allows it, so one the filesystem cannot
+	// do is never stored. A root not probed yet is refused too, except while the
+	// gate is shut: the preset cannot act then, whatever the filesystem can do.
+	if chosen && ps.Preset.IsReplace() {
+		rec, probed, err := s.StoredProbe(root)
+		if err != nil {
+			return unread()
+		}
+		var p *RootProbe
+		if probed {
+			p = &rec
+		}
+		if why := replaceRefusal(p, ps); why != "" && (probed || replaceEnabled()) {
+			return refuse(409, map[string]any{"error": "preset_not_allowed", "fields": []string{"preset"},
+				"message": "replacing originals is not possible in this library: " + why + "; choose keep both or report only, or check the filesystem again"})
+		}
+	}
+	return ps, nil
 }

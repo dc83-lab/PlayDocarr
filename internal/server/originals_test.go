@@ -308,7 +308,7 @@ func TestUIRetentionZeroAndConsent(t *testing.T) {
 	js := get(t, s.URL, "/app.js")
 	mustContain(t, "app.js", js,
 		`type="number" min="0" max="36500" step="1" data-f="retention_days"`,
-		"0 = no wait: it may go at the first quiet moment after the copy is verified and published",
+		"Never sooner; 0 means at the first quiet moment.",
 		"Automatic purge: ${s.auto_purge && l.delete_waits ? purgeWaits(l)", ": s.auto_purge ?", "only a purge you start deletes anything",
 		"days === 0 ? 'as soon as the undo is done", "{days: Number.isInteger(d) && d >= 0 ? d : -1, auto: !!lib && lib.undone_copies_purge === true}",
 		"esc(purgeWords(-1))", "await retentionDays(fx) : {days: -1}",
@@ -445,7 +445,7 @@ func TestUISaysWhichSignalHeldTheOriginal(t *testing.T) {
 		"'may still be seeding: qBittorrent has a file of the same name and size'",
 		"links: () => 'another link to this file exists'",
 		"${heldByHTML(k)}", "k.seeding_notes", "k.hold_source",
-		"laterHTML(x) + arrRescanHTML(x) + undoHTML(x)", "Replaces the original once seeding ends", "lr.seeding")
+		"laterHTML(x) + loud(scanHTML(x)) + loud(arrRescanHTML(x))", "Replaces the original once seeding ends", "lr.seeding")
 }
 
 // A fix row says what Radarr or Sonarr found after its rescan: a mismatch as a

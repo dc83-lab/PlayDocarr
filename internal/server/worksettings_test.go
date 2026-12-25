@@ -21,6 +21,7 @@ type prefsRig struct {
 	now   time.Time
 	srv   *httptest.Server
 	db    *store.Store
+	api   *Server
 	caps  fsops.Capabilities // what a probe of any root answers (probe)
 }
 
@@ -38,9 +39,10 @@ func (r *prefsRig) start() {
 		r.t.Fatal(err)
 	}
 	r.db = db
-	r.srv = httptest.NewServer(New(Config{Profiles: []diagnose.Profile{prof}, LibraryRoots: r.roots,
+	r.api = New(Config{Profiles: []diagnose.Profile{prof}, LibraryRoots: r.roots,
 		Prefs: db, Now: func() time.Time { return r.now },
-		ProbeFS: func(string) (fsops.Capabilities, error) { return r.caps, nil }}).Handler())
+		ProbeFS: func(string) (fsops.Capabilities, error) { return r.caps, nil }})
+	r.srv = httptest.NewServer(r.api.Handler())
 }
 
 // probe has the server probe root through the API, with caps as the answer.

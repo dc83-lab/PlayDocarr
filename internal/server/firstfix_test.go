@@ -34,6 +34,7 @@ func (p *cardPrefs) SetSettings(kv map[string]string) error {
 }
 
 type cardRig struct {
+	bound []string // the apps bound to the device, when a test names them
 	*planRig
 	free  int64
 	prefs *cardPrefs
@@ -102,7 +103,16 @@ func newCardRig(t *testing.T, only ...string) *cardRig {
 			files = append(files, f)
 		}
 		cfg.Library = fakeLib{files}
-	}}, func(pc *plans.Config) { pc.DefaultMode = "" })
+	}}, func(pc *plans.Config) {
+		pc.DefaultMode = ""
+		clients := pc.BoundClients
+		pc.BoundClients = func(id string) ([]string, error) {
+			if len(c.bound) > 0 || clients == nil {
+				return c.bound, nil
+			}
+			return clients(id)
+		}
+	})
 	do(t, "POST", c.url+"/api/v1/analyses", "", `{"report_id":"`+c.repID+`"}`)
 	n := len(cardFilms) - 1
 	if len(only) > 0 {
